@@ -1,0 +1,108 @@
+# Dinto Tech Hub
+
+The home base for Dinto's project management tools. One sign-in, a company home page, a page for each
+project, and every Dinto app reachable from the same menu. Apps can be shown inside the Hub, opened in a
+new tab, or (over time) built into this repo as modules.
+
+Design reference: the "Dinto Tech Hub" design canvas (Nocturne look).
+
+## What changed from the previous Hub
+
+| Before | Now |
+| --- | --- |
+| Static page with app cards | Single-page app (Vite + React) with a company area and a project area |
+| `apps` list | `modules` list: category, status, who can open it, how it opens, icon |
+| Admin and "viewer" accounts | Admin, User and Viewer accounts, each with an optional profile label |
+| No projects | Projects (name, job number, GC, phase) with a switcher and per-project tool menu |
+| App cards only | Quick launch pins (saved per person), tool directory, module host, admin screens |
+
+Weather, calendar and notes are kept and work the same way (private per account).
+
+## Deploying this update
+
+Your saved data is kept. On first load the Hub reads the old `apps` list and old viewer accounts and carries
+them over (see "First run" below).
+
+1. In the repo, delete the files the new version replaces: `app.js`, `style.css`,
+   `netlify/functions/apps.js`, and the three root images (`procore-icon.png`, `tally-thumbnail.png`,
+   `drawing-compare.png`, which now live in `public/`).
+2. Copy everything in this folder into the repo, keeping the folder structure. Overwrite `index.html`,
+   `package.json`, `netlify.toml`, `README.md` and the files in `netlify/functions/`.
+3. Commit and push. Netlify runs `npm install` and `npm run build` for you.
+4. Keep the Netlify environment variables you already have: `SESSION_SECRET`, `ADMIN_USERNAME`,
+   `ADMIN_PASSWORD`. Nothing new is required.
+
+Because the app is built now, **Netlify's publish folder is `dist`**. `netlify.toml` already says so.
+
+### First run
+
+- Every app in the old list is kept with its name, address, status and logo. It gets a category and an icon
+  when it matches a known Dinto tool, otherwise it goes under "Other".
+- Old Live apps stay public (visible without signing in). Everything else is signed-in only.
+- Tally and Closeout reports are added as Restricted (admins only until permission templates exist).
+- The rest of the Dinto tool list (Drawings, Manpower, Fixture Tracker, Matterport, Panel Schedule from Photo,
+  and the proposed Procore replacements) is added with no address. They show as "Not connected yet", "Planned"
+  or "Proposed" until you set an address in Admin.
+- Old viewer accounts become Viewer accounts. They are rewritten into the new user list the first time you
+  change anything on the Users screen.
+- Two sample projects (Yale OML, YNHH Saint Raphael's ED/HVC Phase 2) are added. Edit or delete them in Admin.
+
+## Who can see what
+
+| | Not signed in | Viewer | User | Admin |
+| --- | --- | --- | --- | --- |
+| Public tools (Live) | yes | yes | yes | yes |
+| Signed-in tools (Beta) | no | yes | yes | yes |
+| Restricted tools (Tally, Closeout) | no | hidden | shown locked | yes |
+| Projects | no | yes (all active) | yes | yes |
+| Admin screens | no | no | no | yes |
+
+All of it goes through one function, `canAccess` in `src/access.js`. When permission templates arrive,
+that is the only function that changes.
+
+## Local development
+
+```
+npm install
+npm run dev          # front end only, http://localhost:5173
+npx netlify dev      # front end and the API functions together
+```
+
+Set the environment variables in a `.env` file for `netlify dev`:
+
+```
+SESSION_SECRET=any-long-random-string
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=choose-one
+```
+
+## Where things live
+
+```
+index.html                  page shell
+netlify.toml                build settings, page routes, headers
+public/                     images, favicon
+shared/catalog.js           module fields, starter tool list, first-run carry-over (used by both sides)
+shared/hub-session.js       one file other Dinto apps copy to accept the Hub's sign-in
+netlify/functions/          the API: login, logout, session, modules, projects, users, account, prefs,
+                            notes, events, framecheck
+netlify/functions/lib/      cookies and passwords (auth.js), data store (store.js), accounts (users.js)
+src/App.jsx                 page routes
+src/shell/                  top bar, side menus, shared pieces
+src/pages/                  Home, Projects, Project overview, Tools, Module host, Calendar, Account, Admin
+src/widgets/                Weather, Calendar, Notes
+src/modules/                tools built into this repo (see docs/MODULE-CONTRACT.md)
+src/access.js               who can open what
+docs/MIGRATION.md           bringing the other Dinto apps under this sign-in and into this repo
+docs/MODULE-CONTRACT.md     how a module folder is laid out and how modules get added
+```
+
+If you add a new top-level page in `src/App.jsx`, add a matching rule in `netlify.toml`. The page rules are
+listed one by one on purpose so they can never swallow the API addresses.
+
+## Not built yet
+
+- "My work" and notifications from the design (they need the RFI, submittal and other modules to exist).
+- Per-project numbers on Home and the project overview (open RFIs, crew, look-ahead).
+- Which projects a Viewer can see. Today a Viewer sees every active project.
+- Permission templates (the Admin tab explains what they will replace).

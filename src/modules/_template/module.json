@@ -1,0 +1,10 @@
+{
+  "id": "example-module",
+  "name": "Example module",
+  "blurb": "Copy this folder, rename it, and edit this file and index.jsx.",
+  "category": "Other",
+  "icon": "grid",
+  "status": "Beta",
+  "visibility": "signed-in",
+  "projectMenu": true
+}

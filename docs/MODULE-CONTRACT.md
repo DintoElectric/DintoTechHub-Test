@@ -1,0 +1,99 @@
+# Module contract
+
+A module is a folder in `src/modules/<id>/`. The Hub finds it automatically.
+
+```
+src/modules/tool-register/
+  module.json      description and settings (below)
+  index.jsx        the screens: a React component, default export
+  ...              any other files the module needs (components, styles, helpers)
+```
+
+Folders that start with an underscore are ignored. `src/modules/_template/` is a copy-and-edit starting point.
+
+## module.json
+
+```json
+{
+  "id": "tool-register",
+  "name": "Tool Register",
+  "blurb": "Monthly QR scan to confirm every tool is accounted for.",
+  "category": "Field",
+  "icon": "wrench",
+  "status": "Beta",
+  "visibility": "signed-in",
+  "projectMenu": true
+}
+```
+
+| Field | Values |
+| --- | --- |
+| `id` | lowercase letters, numbers and dashes. Must match the folder name. |
+| `category` | Project management, Drawings and field docs, Field, Prefab and materials, Estimating, External, Other |
+| `status` | Live, Beta, Planned, Proposed |
+| `visibility` | `public` (no sign-in), `signed-in`, `restricted` (admins only until permission templates) |
+| `icon` | any name from `src/icons.jsx` |
+| `projectMenu` | show it in every project's tool menu |
+
+After a folder is deployed, go to **Admin → Tools and modules**. It appears under "Found in this repo, not
+listed yet". Choose "Add to the Hub" and save. From then on it is edited and ordered like any other tool.
+
+## index.jsx
+
+The component receives `user` (`{ username, role, profile }`), `project` (the project it was opened from, or
+`null`) and `module` (its entry in the list). Use the classes in `src/styles.css` (`content`, `page-head`,
+`card`, `btn`, `input`, `table-wrap`, ...) so it looks like the rest of the Hub.
+
+Ask before doing anything that depends on who is signed in:
+
+```js
+import { canAccess } from '../../access.js';
+```
+
+## Back end
+
+- Function files go in `netlify/functions/` and are named `<id>-<name>.js`.
+- Each function sets its own address inside its code: `export const config = { path: '/api/m/<id>/<name>' }`.
+- Check the sign-in with `getFreshSession(req, store)` from `netlify/functions/lib/users.js`.
+- Saved data goes in the same store as everything else (`hubStore()` from `netlify/functions/lib/store.js`).
+  Every key starts with `<id>:` (for example `tool-register:scans`).
+- Never read or write keys that do not start with the module's own prefix. The one exception is reading the
+  signed-in person through `getFreshSession`.
+
+## Adding a module: three ways
+
+1. **Point at an app that stays its own site.** Admin → Add app, set the address. No code, no deploy.
+2. **Drop a folder into the repo.** Copy `_template`, edit, commit. The Hub finds it on the next deploy.
+3. **Upload a zip of an app's repo.** See below.
+
+## Can a zip upload add a module?
+
+Yes for the **front end only**, and yes with a **review step** for a full app. Not as an instant, no-deploy
+upload of an app that has its own server code.
+
+Why: Netlify turns function code into running functions when the site is built and deployed. A Hub that is
+already running cannot add new functions to itself.
+
+Netlify's API can also create a separate site from a zip. That does not put the app in this repo, and it is not
+clear it handles server code: Netlify staff have said the older zip deploy does not bundle functions, and the
+newer zip build endpoint's documentation does not say either way. Test it with one small app before relying on
+it.
+
+What works:
+
+| Approach | Handles | Result |
+| --- | --- | --- |
+| Upload the **built front end** (the app's `dist` folder as a zip). The Hub unpacks it, stores the files, serves them at `/modules/<id>/`. | Apps with no server code, or whose server stays elsewhere | Appears immediately, no deploy. Each file must stay under Netlify's 6 MB response limit. |
+| Upload the **whole repo as a zip**. The Hub checks it against this contract, then commits the files to this GitHub repo as a pull request (`src/modules/<id>/` and `netlify/functions/<id>-*.js`). An admin merges the pull request, Netlify deploys. | Apps with functions and saved data | Appears after the merge and deploy (a few minutes). Needs a GitHub access token saved as a Netlify environment variable. |
+
+The zip has to follow this contract. An existing standalone app needs a one-time conversion first: move its
+screens into `index.jsx`, rename its functions, prefix its saved keys, and drop its own login. After that,
+every later update of that app can be a zip.
+
+**Why a pull request and not an automatic merge:** a module's functions run with the Hub's secrets and can
+read every saved item, including account password hashes. A zip is code, so a person must look at it before it
+goes live. The importer would also refuse path tricks (`../`), oversized files, and file types outside an
+allowed list.
+
+This repo includes the first half (automatic discovery and one-click listing). The zip importer itself is not
+built yet.
