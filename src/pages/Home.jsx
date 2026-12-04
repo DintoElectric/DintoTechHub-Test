@@ -180,9 +180,8 @@ function PublicHome() {
       <div className="page-head">
         <div>
           <h1 style={{ fontWeight: 600 }}>Dinto Technologies</h1>
-          <p>Apps open to everyone. Sign in to see projects and the rest of the tools.</p>
+          <p>Apps open to everyone. Use Sign in at the top right to see projects and the rest of the tools.</p>
         </div>
-        <Link to="/login" className="btn solid">Sign in</Link>
       </div>
       {loading ? <Loading /> : modules.length === 0 ? (
         <div className="empty">No public apps are available.</div>

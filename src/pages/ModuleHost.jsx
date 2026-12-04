@@ -48,9 +48,9 @@ export default function ModuleHost() {
     return (
       <Message
         title={user ? 'Tool not found' : 'Sign in to open this tool'}
-        actions={user ? <Link to="/tools" className="btn">All tools</Link> : <Link to={`/login?next=${encodeURIComponent(`/m/${moduleId}`)}`} className="btn solid">Sign in</Link>}
+        actions={user ? <Link to="/tools" className="btn">All tools</Link> : null}
       >
-        {user ? 'That tool is not in the Hub, or you do not have access to it.' : 'This tool is not open to the public.'}
+        {user ? 'That tool is not in the Hub, or you do not have access to it.' : 'This tool is not open to the public. Use Sign in at the top right to continue.'}
       </Message>
     );
   }

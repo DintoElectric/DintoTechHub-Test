@@ -4,7 +4,7 @@ The home base for Dinto's project management tools. One sign-in, a company home 
 project, and every Dinto app reachable from the same menu. Apps can be shown inside the Hub, opened in a
 new tab, or (over time) built into this repo as modules.
 
-Design reference: the "Dinto Tech Hub" design canvas (Nocturne look).
+Design reference: the "Dinto Tech Hub" design canvas for layout. The look is "Parchment and Brick" (cream page, maroon side menu, brick-red accents, Source Sans 3); see "Changing the look" below.
 
 ## What changed from the previous Hub
 
@@ -99,6 +99,12 @@ docs/MODULE-CONTRACT.md     how a module folder is laid out and how modules get 
 
 If you add a new top-level page in `src/App.jsx`, add a matching rule in `netlify.toml`. The page rules are
 listed one by one on purpose so they can never swallow the API addresses.
+
+## Changing the look
+
+All colors and both font families live in one block at the top of `src/styles.css` (the `:root` variables). The side menu
+re-maps those variables to cream-on-maroon just below `.sidebar.project`. The font files are bundled in `public/fonts/`
+(Source Sans 3), so the Hub does not call Google Fonts and works the same on a locked-down network.
 
 ## Not built yet
 

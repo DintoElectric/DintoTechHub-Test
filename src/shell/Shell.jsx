@@ -176,7 +176,12 @@ function TopBar({ onMenu, showMenu, showSwitcher }) {
       <div className="top-actions">
         <Link to="/tools" className="icon-btn" aria-label="All tools" title="All tools"><Icon name="grid" /></Link>
         {user ? <UserMenu /> : (
-          location.pathname !== '/login' && <Link to="/login" className="btn primary">Sign in</Link>
+          location.pathname !== '/login' && (
+            <Link
+              to={location.pathname === '/' ? '/login' : `/login?next=${encodeURIComponent(location.pathname + location.search)}`}
+              className="btn primary"
+            >Sign in</Link>
+          )
         )}
       </div>
     </header>
