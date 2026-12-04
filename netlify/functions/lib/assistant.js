@@ -1,0 +1,410 @@
+import { DEFAULT_GENERAL, DEFAULT_PROFILE_GUIDES } from '../../../shared/assistant.js';
+import { DEFAULT_PROJECTS, buildModules, normalizeModule } from '../../../shared/catalog.js';
+import { addItem, changeItem, formatTime, loadWork, removeItem } from './work.js';
+
+// Everything the chat function needs that is not the HTTP plumbing: settings, the
+// instructions given to the model, the tools it may call, and per-person chat storage.
+//
+// Privacy: chats live under the person's own key ("chats:<username>"). Nothing here, and no
+// endpoint, reads another account's chats.
+
+export const MAX_STEPS = 6;          // model calls allowed for one message from the person
+const MAX_STORED_CHATS = 40;
+const MAX_STORED_MESSAGES = 200;
+const MAX_MODEL_MESSAGES = 40;
+const MAX_TOOL_RESULT_CHARS = 6000;
+
+export function chatSettings() {
+  return {
+    keyConfigured: !!process.env.ANTHROPIC_API_KEY,
+    model: process.env.CHAT_MODEL || 'claude-haiku-5-5',
+    dailyLimit: Number(process.env.CHAT_DAILY_LIMIT) > 0 ? Number(process.env.CHAT_DAILY_LIMIT) : 60,
+    importEnabled: !!process.env.CHAT_IMPORT_KEY,
+  };
+}
+
+// ---- Admin-editable instructions -------------------------------------------------------
+
+const CONFIG_KEY = 'assistant-config';
+
+export async function loadAssistantConfig(store) {
+  const saved = (await store.get(CONFIG_KEY, { type: 'json' })) || {};
+  const profiles = { ...DEFAULT_PROFILE_GUIDES };
+  if (saved.profiles && typeof saved.profiles === 'object') {
+    for (const [k, v] of Object.entries(saved.profiles)) if (typeof v === 'string') profiles[k] = v;
+  }
+  return { general: typeof saved.general === 'string' ? saved.general : DEFAULT_GENERAL, profiles };
+}
+
+export function saveAssistantConfig(store, cfg) {
+  const clean = (v) => String(v ?? '').trim().slice(0, 4000);
+  const profiles = {};
+  for (const [k, v] of Object.entries(cfg.profiles || {})) profiles[String(k).slice(0, 60)] = clean(v);
+  return store.setJSON(CONFIG_KEY, { general: clean(cfg.general), profiles });
+}
+
+// ---- Data the instructions refer to ----------------------------------------------------
+
+export async function loadProjectsList(store) {
+  const saved = await store.get('projects', { type: 'json' });
+  return Array.isArray(saved) ? saved : DEFAULT_PROJECTS;
+}
+
+async function loadModulesList(store) {
+  const saved = await store.get('modules', { type: 'json' });
+  if (Array.isArray(saved)) return saved.map((m) => normalizeModule(m));
+  return buildModules(await store.get('apps', { type: 'json' }));
+}
+
+const canOpen = (session, m) => m.visibility !== 'restricted' || session.role === 'admin';
+
+// ---- Dates -----------------------------------------------------------------------------
+
+export function newYorkToday() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+}
+
+export function weekdayOf(iso) {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+}
+
+// ---- Instructions ----------------------------------------------------------------------
+
+export async function buildSystemPrompt({ store, session, config, today }) {
+  const [projects, modules] = await Promise.all([loadProjectsList(store), loadModulesList(store)]);
+  const profile = session.profile || '';
+  const guide = (profile && config.profiles[profile]) || '';
+  const active = projects.filter((p) => p.status !== 'archived');
+  const tools = modules.filter((m) => m.status !== 'Proposed' && canOpen(session, m) && (m.url || m.embed === 'native'));
+
+  const lines = [
+    config.general.trim(),
+    '',
+    `Today is ${weekdayOf(today)}, ${today}. Save every date as YYYY-MM-DD. Work out words like "Friday" or "next week" from today's date, and ask if a date is unclear.`,
+    `You are talking with ${session.username}${profile ? `, profile: ${profile}` : ''}.`,
+  ];
+  if (guide) lines.push(guide.trim());
+  lines.push(
+    '',
+    'Active projects (use the project id when saving an item to a project):',
+    ...(active.length ? active.map((p) => `- ${p.id}: ${p.name}${p.job ? `, job ${p.job}` : ''}${p.gc ? `, GC ${p.gc}` : ''}`) : ['- none yet']),
+    '',
+    'Tools in the Hub this person can open:',
+    ...(tools.length ? tools.map((m) => `- ${m.name} (${m.category}): ${m.blurb || 'no description'}`) : ['- none listed']),
+    '',
+    'How to work:',
+    '- To keep track of anything the person wants remembered, call add_item. Use kind "appointment" for something with a set date (it also goes on their calendar), "followup" for something they are waiting on someone else for, and "task" for everything else.',
+    '- Before changing or deleting an item, call list_items to get its id.',
+    '- When asked what is due, coming up or overdue, call list_items first. The list may have changed since earlier in the chat.',
+    '- Say something was saved, changed or deleted only after the tool call succeeded. If a tool returns an error, tell the person plainly and fix it or ask.',
+    '- search_chats looks through this person\'s earlier chats, including chats that came from other Dinto apps.',
+    '- You cannot see or change data inside the other tools (RFIs, submittals, drawings, prefab requests, schedules, takeoffs). When the person needs one of those, name the Hub tool to open instead of guessing.',
+    '- Never invent dates, projects or details the person did not give you.',
+    '- Write plain text. Do not use markdown symbols such as ** or # in your replies.',
+  );
+  return lines.join('\n');
+}
+
+// ---- Tools the model may call ----------------------------------------------------------
+
+export const TOOLS = [
+  {
+    name: 'list_items',
+    description: 'List this person\'s tasks, follow-ups and appointments, soonest first. Use before answering questions about what is due or coming up, and to find an item\'s id.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['open', 'done', 'all'], description: 'Default open.' },
+        kind: { type: 'string', enum: ['task', 'followup', 'appointment'] },
+        project: { type: 'string', description: 'Project id, name or job number.' },
+        due_from: { type: 'string', description: 'YYYY-MM-DD, include items due on or after this date.' },
+        due_to: { type: 'string', description: 'YYYY-MM-DD, include items due on or before this date.' },
+      },
+    },
+  },
+  {
+    name: 'add_item',
+    description: 'Save a new task, follow-up or appointment for this person. Appointments also appear on their calendar.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['task', 'followup', 'appointment'] },
+        title: { type: 'string', description: 'Short, specific title.' },
+        due_date: { type: 'string', description: 'YYYY-MM-DD. Required for an appointment.' },
+        time: { type: 'string', description: 'Optional, like 14:30 or 2:30 PM.' },
+        project: { type: 'string', description: 'Project id, name or job number, if it belongs to one.' },
+        notes: { type: 'string' },
+      },
+      required: ['kind', 'title'],
+    },
+  },
+  {
+    name: 'update_item',
+    description: 'Change an item: its title, date, time, project, notes, or mark it done (status "done") or open again. Use an empty string to clear a date, time or project.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        title: { type: 'string' },
+        due_date: { type: 'string' },
+        time: { type: 'string' },
+        project: { type: 'string' },
+        notes: { type: 'string' },
+        status: { type: 'string', enum: ['open', 'done'] },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'delete_item',
+    description: 'Permanently delete an item. Only do this when the person asked to delete or remove it.',
+    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  },
+  {
+    name: 'search_chats',
+    description: 'Search this person\'s saved chats, including chats that came from other Dinto apps, for words or topics they mentioned before.',
+    input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+  },
+];
+
+const projectName = (projects, id) => projects.find((p) => p.id === id)?.name || '';
+
+function describe(item, projects) {
+  const out = { id: item.id, kind: item.kind, title: item.title, status: item.status };
+  if (item.due) out.due = item.due;
+  if (item.time) out.time = formatTime(item.time);
+  if (item.project) out.project = projectName(projects, item.project) || item.project;
+  if (item.notes) out.notes = item.notes;
+  return out;
+}
+
+const cap = (obj) => {
+  const s = JSON.stringify(obj);
+  return s.length > MAX_TOOL_RESULT_CHARS ? `${s.slice(0, MAX_TOOL_RESULT_CHARS)}…(shortened)` : s;
+};
+
+// Runs one tool call. Returns { content, isError, label, changed } where label is the short
+// line the page shows under the reply ("Added task: ...") and changed says the list was edited.
+export async function runTool(name, input, ctx) {
+  const { store, username, projects } = ctx;
+  const x = input && typeof input === 'object' ? input : {};
+  const fail = (message) => ({ content: JSON.stringify({ error: message }), isError: true, label: '', changed: false });
+
+  if (name === 'list_items') {
+    let items = await loadWork(store, username);
+    const status = x.status || 'open';
+    if (status !== 'all') items = items.filter((i) => i.status === status);
+    if (x.kind) items = items.filter((i) => i.kind === x.kind);
+    if (x.project) {
+      const w = String(x.project).toLowerCase();
+      const match = projects.find((p) => [p.id, p.job, p.name].some((v) => v && String(v).toLowerCase() === w)) ||
+        projects.find((p) => p.name.toLowerCase().includes(w));
+      items = items.filter((i) => match && i.project === match.id);
+    }
+    if (x.due_from) items = items.filter((i) => i.due && i.due >= x.due_from);
+    if (x.due_to) items = items.filter((i) => i.due && i.due <= x.due_to);
+    items.sort((a, b) => (a.due || '9999-99-99').localeCompare(b.due || '9999-99-99') || (a.time || '').localeCompare(b.time || ''));
+    const shown = items.slice(0, 60).map((i) => describe(i, projects));
+    return { content: cap({ count: items.length, items: shown }), isError: false, label: 'Checked your list', changed: false };
+  }
+
+  if (name === 'add_item') {
+    const { item, error } = await addItem(store, username, {
+      kind: x.kind, title: x.title, due: x.due_date ?? '', time: x.time ?? '', project: x.project ?? '', notes: x.notes ?? '', createdBy: 'assistant',
+    }, projects);
+    if (error) return fail(error);
+    const when = item.due ? ` · ${item.due}${item.time ? ` ${formatTime(item.time)}` : ''}` : '';
+    return { content: cap({ saved: describe(item, projects) }), isError: false, label: `Added ${item.kind}: ${item.title}${when}`, changed: true };
+  }
+
+  if (name === 'update_item') {
+    if (!x.id) return fail('id is required');
+    const fields = {};
+    if (x.title !== undefined) fields.title = x.title;
+    if (x.due_date !== undefined) fields.due = x.due_date;
+    if (x.time !== undefined) fields.time = x.time;
+    if (x.project !== undefined) fields.project = x.project;
+    if (x.notes !== undefined) fields.notes = x.notes;
+    if (x.status !== undefined) fields.status = x.status;
+    const { item, error } = await changeItem(store, username, String(x.id), fields, projects);
+    if (error) return fail(error);
+    const verb = x.status === 'done' ? 'Completed' : 'Updated';
+    return { content: cap({ saved: describe(item, projects) }), isError: false, label: `${verb}: ${item.title}`, changed: true };
+  }
+
+  if (name === 'delete_item') {
+    if (!x.id) return fail('id is required');
+    const { item, error } = await removeItem(store, username, String(x.id));
+    if (error) return fail(error);
+    return { content: cap({ deleted: describe(item, projects) }), isError: false, label: `Deleted: ${item.title}`, changed: true };
+  }
+
+  if (name === 'search_chats') {
+    const query = String(x.query || '').trim();
+    if (!query) return fail('query is required');
+    const hits = searchChats(await loadChats(store, username), query);
+    return { content: cap({ count: hits.length, results: hits }), isError: false, label: 'Searched your chats', changed: false };
+  }
+
+  return fail(`Unknown tool "${name}"`);
+}
+
+// ---- Saved chats -----------------------------------------------------------------------
+
+export const chatsKey = (username) => `chats:${String(username).toLowerCase()}`;
+
+export async function loadChats(store, username) {
+  const list = await store.get(chatsKey(username), { type: 'json' });
+  return Array.isArray(list) ? list : [];
+}
+
+export function saveChats(store, username, chats) {
+  const sorted = [...chats].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, MAX_STORED_CHATS);
+  return store.setJSON(chatsKey(username), sorted);
+}
+
+export function newChat(source = 'hub', title = 'New chat') {
+  const now = new Date().toISOString();
+  return { id: crypto.randomUUID(), title, source, createdAt: now, updatedAt: now, messages: [] };
+}
+
+// Keeps only what the model API accepts on the way in.
+export function cleanBlocks(content) {
+  const out = [];
+  for (const b of Array.isArray(content) ? content : []) {
+    if (b && b.type === 'text' && typeof b.text === 'string' && b.text.trim()) out.push({ type: 'text', text: b.text });
+    else if (b && b.type === 'tool_use' && b.id && b.name) out.push({ type: 'tool_use', id: b.id, name: b.name, input: b.input && typeof b.input === 'object' ? b.input : {} });
+  }
+  return out;
+}
+
+const isPlainUser = (m) => m.role === 'user' && (typeof m.content === 'string' || (Array.isArray(m.content) && m.content.every((b) => b.type === 'text')));
+
+// The last stretch of the chat in the exact shape the model API expects. It always starts on
+// a plain message from the person, so a tool call is never separated from its result.
+export function toModelMessages(messages) {
+  let start = Math.max(0, messages.length - MAX_MODEL_MESSAGES);
+  while (start < messages.length && !isPlainUser(messages[start])) start += 1;
+  if (start >= messages.length) {
+    const lastPlain = [...messages].reverse().findIndex(isPlainUser);
+    start = lastPlain === -1 ? 0 : messages.length - 1 - lastPlain;
+  }
+  return messages.slice(start).map((m) => ({ role: m.role, content: m.content }));
+}
+
+export function trimStored(messages) {
+  if (messages.length <= MAX_STORED_MESSAGES) return messages;
+  let start = messages.length - MAX_STORED_MESSAGES;
+  while (start < messages.length && !isPlainUser(messages[start])) start += 1;
+  return messages.slice(start);
+}
+
+export const textOf = (m) => {
+  if (typeof m.content === 'string') return m.content;
+  return (Array.isArray(m.content) ? m.content : []).filter((b) => b.type === 'text').map((b) => b.text).join('\n\n');
+};
+
+export function displayChat(chat, { withMessages = true } = {}) {
+  const base = {
+    id: chat.id, title: chat.title, source: chat.source || 'hub', updatedAt: chat.updatedAt,
+    readOnly: (chat.source || 'hub') !== 'hub',
+  };
+  if (!withMessages) return { ...base, count: chat.messages.length };
+  const messages = [];
+  for (const m of chat.messages) {
+    if (m.role === 'user') {
+      if (Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result')) continue;
+      messages.push({ role: 'user', text: textOf(m), at: m.at });
+    } else {
+      const text = textOf(m);
+      const actions = Array.isArray(m.actions) ? m.actions : [];
+      if (text || actions.length) messages.push({ role: 'assistant', text, at: m.at, actions });
+    }
+  }
+  return { ...base, messages };
+}
+
+export function searchChats(chats, query) {
+  const words = query.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+  if (!words.length) return [];
+  const hits = [];
+  for (const chat of chats) {
+    for (const m of chat.messages) {
+      const text = textOf(m);
+      if (!text) continue;
+      const low = text.toLowerCase();
+      const score = words.filter((w) => low.includes(w)).length;
+      if (!score) continue;
+      const at = low.indexOf(words.find((w) => low.includes(w)));
+      const from = Math.max(0, at - 80);
+      hits.push({
+        score, when: m.at || chat.updatedAt,
+        result: {
+          chat: chat.title, from: chat.source === 'hub' ? 'Hub chat' : `Chat from ${chat.source}`, date: String(m.at || chat.updatedAt).slice(0, 10),
+          who: m.role === 'user' ? 'person' : 'assistant', snippet: `${from > 0 ? '…' : ''}${text.slice(from, from + 260)}${from + 260 < text.length ? '…' : ''}`,
+        },
+      });
+    }
+  }
+  hits.sort((a, b) => b.score - a.score || String(b.when).localeCompare(String(a.when)));
+  return hits.slice(0, 6).map((h) => h.result);
+}
+
+// ---- Daily message limit ---------------------------------------------------------------
+
+export async function countMessage(store, username) {
+  const key = `chat-usage:${String(username).toLowerCase()}`;
+  const today = newYorkToday();
+  const saved = await store.get(key, { type: 'json' });
+  const count = saved && saved.date === today ? saved.count : 0;
+  const { dailyLimit } = chatSettings();
+  if (count >= dailyLimit) return { allowed: false, limit: dailyLimit };
+  await store.setJSON(key, { date: today, count: count + 1 });
+  return { allowed: true, limit: dailyLimit, used: count + 1 };
+}
+
+// ---- The model API ---------------------------------------------------------------------
+
+export async function callModel({ system, messages, tools, noTools = false, maxTokens = 800 }) {
+  const { model } = chatSettings();
+  const base = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
+  const body = { model, max_tokens: maxTokens, system, messages };
+  if (tools && tools.length) {
+    body.tools = tools;
+    if (noTools) body.tool_choice = { type: 'none' };
+  }
+  const key = process.env.ANTHROPIC_API_KEY || '';
+  const common = {
+    'content-type': 'application/json',
+    'anthropic-version': process.env.ANTHROPIC_VERSION || '2026-10-21',
+    ...(process.env.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': process.env.ANTHROPIC_WORKSPACE_ID } : {}),
+  };
+  // Anthropic's current documentation puts the key in an Authorization: Bearer header and keeps
+  // x-api-key as an older alternative. Try the documented way first; if the key is refused,
+  // try the older way once before reporting a bad key.
+  const send = (auth) => fetch(`${base}/v1/messages`, { method: 'POST', headers: { ...common, ...auth }, body: JSON.stringify(body) });
+  let res;
+  try {
+    res = await send({ authorization: `Bearer ${key}` });
+    if (res.status === 401) res = await send({ 'x-api-key': key });
+  } catch (err) {
+    return { ok: false, status: 0, message: `Could not reach the model service: ${err.message}` };
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* not JSON */ }
+  if (!res.ok) {
+    const detail = data?.error?.message || `status ${res.status}`;
+    return { ok: false, status: res.status, message: detail };
+  }
+  return { ok: true, data };
+}
+
+// Turns a model error into a sentence for the person, and the HTTP status to answer with.
+export function explainModelError(status, message) {
+  if (status === 401 || status === 403) return { http: 502, message: 'Anthropic rejected the API key. In Netlify, check that ANTHROPIC_API_KEY holds a valid key, then redeploy.' };
+  if (status === 404) return { http: 502, message: `Anthropic did not recognize the model name (${chatSettings().model}). Set CHAT_MODEL in Netlify to a current model name, or remove it to use the default.` };
+  if (status === 429) return { http: 429, message: 'Anthropic is rate limiting this key right now. Wait a moment and try again.' };
+  if (status === 529 || status >= 500) return { http: 502, message: 'The model service is busy or down. Try again in a minute.' };
+  if (status === 0) return { http: 502, message };
+  return { http: 502, message: `The model service refused the request: ${message}` };
+}

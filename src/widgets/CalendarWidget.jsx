@@ -6,6 +6,11 @@ import { Icon } from '../icons.jsx';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const pad = (n) => String(n).padStart(2, '0');
 const iso = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+const clock = (t) => {
+  if (!/^\d{2}:\d{2}$/.test(t || '')) return '';
+  const [h, m] = t.split(':').map(Number);
+  return `${h % 12 === 0 ? 12 : h % 12}:${pad(m)} ${h >= 12 ? 'PM' : 'AM'}`;
+};
 
 // Private calendar: events belong to the signed-in account. Visitors see the grid without events.
 export default function CalendarWidget({ large = false }) {
@@ -116,7 +121,7 @@ export default function CalendarWidget({ large = false }) {
         {dayEvents.length === 0 && <div className="tiny muted">{user ? 'Nothing scheduled.' : 'Sign in to keep a private calendar.'}</div>}
         {dayEvents.map((ev) => (
           <div key={ev.id} className="event-line">
-            <span>{ev.title}</span>
+            <span>{ev.time ? `${clock(ev.time)} · ` : ''}{ev.title}</span>
             <button type="button" className="note-line x" style={{ background: 'transparent', border: 0, color: 'var(--muted)' }} aria-label={`Delete ${ev.title}`} onClick={() => removeEvent(ev.id)}>×</button>
           </div>
         ))}

@@ -5,11 +5,13 @@ import AdminModules from './AdminModules.jsx';
 import AdminUsers from './AdminUsers.jsx';
 import AdminProjects from './AdminProjects.jsx';
 import AdminTemplates from './AdminTemplates.jsx';
+import AdminAssistant from './AdminAssistant.jsx';
 
 const TABS = [
   { to: 'modules', label: 'Tools and modules' },
   { to: 'users', label: 'Users' },
   { to: 'projects', label: 'Projects' },
+  { to: 'assistant', label: 'Assistant' },
   { to: 'templates', label: 'Permission templates' },
 ];
 
@@ -33,6 +35,7 @@ export default function Admin() {
         <Route path="modules" element={<AdminModules />} />
         <Route path="users" element={<AdminUsers />} />
         <Route path="projects" element={<AdminProjects />} />
+        <Route path="assistant" element={<AdminAssistant />} />
         <Route path="templates" element={<AdminTemplates />} />
         <Route path="*" element={<Navigate to="modules" replace />} />
       </Routes>

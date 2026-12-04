@@ -24,6 +24,7 @@ export const PATHS = {
   stack: 'M4 6h16M4 12h16M4 18h16',
   bars: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   meeting: 'M4 5h16v11H9l-5 4z',
+  chat: 'M5 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H11l-5 4v-4H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 9h8M8 12h5',
   shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',

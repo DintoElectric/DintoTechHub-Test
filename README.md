@@ -84,21 +84,35 @@ netlify.toml                build settings, page routes, headers
 public/                     images, favicon
 shared/catalog.js           module fields, starter tool list, first-run carry-over (used by both sides)
 shared/hub-session.js       one file other Dinto apps copy to accept the Hub's sign-in
+shared/assistant.js         assistant starter text, per-profile guidance, list item kinds
 netlify/functions/          the API: login, logout, session, modules, projects, users, account, prefs,
-                            notes, events, framecheck
-netlify/functions/lib/      cookies and passwords (auth.js), data store (store.js), accounts (users.js)
+                            notes, events, framecheck, chat, work, assistant-config, chat-import
+netlify/functions/lib/      cookies and passwords (auth.js), data store (store.js), accounts (users.js),
+                            the assistant (assistant.js) and each person's task list (work.js)
 src/App.jsx                 page routes
 src/shell/                  top bar, side menus, shared pieces
-src/pages/                  Home, Projects, Project overview, Tools, Module host, Calendar, Account, Admin
+src/pages/                  Home, Projects, Project overview, Tools, Module host, Calendar, Assistant, Account, Admin
 src/widgets/                Weather, Calendar, Notes
 src/modules/                tools built into this repo (see docs/MODULE-CONTRACT.md)
 src/access.js               who can open what
 docs/MIGRATION.md           bringing the other Dinto apps under this sign-in and into this repo
 docs/MODULE-CONTRACT.md     how a module folder is laid out and how modules get added
+docs/ASSISTANT.md           turning the assistant on, what it does, limits, privacy, connecting other apps' chats
 ```
 
 If you add a new top-level page in `src/App.jsx`, add a matching rule in `netlify.toml`. The page rules are
 listed one by one on purpose so they can never swallow the API addresses.
+
+## Assistant
+
+Signed-in Admins and Users get an Assistant page in the side menu: a chat plus "My list", a personal list of tasks,
+follow-ups and appointments. The assistant can add, change, complete and look up items on that list, and appointments
+also show on the Calendar. Each profile (Project Manager, Foreman, Prefab, Estimator, Office) gets its own guidance, which
+an Admin can edit under Admin, Assistant. Chats and lists are private to the person; the Hub has no screen or address that
+shows one person's chats to another, including Admins.
+
+To switch it on, set `ANTHROPIC_API_KEY` in Netlify and redeploy, then open Admin, Assistant and press Test the connection.
+Everything else (model, daily limit, chats from other apps) is optional. See `docs/ASSISTANT.md`.
 
 ## Changing the look
 
@@ -108,7 +122,9 @@ re-maps those variables to cream-on-maroon just below `.sidebar.project`. The fo
 
 ## Not built yet
 
-- "My work" and notifications from the design (they need the RFI, submittal and other modules to exist).
+- Notifications and a combined "My work" feed that pulls from the other modules (the Assistant's personal list exists; the RFI, submittal and other modules do not yet).
+- The Assistant reading live data inside the other tools (for example actual prefab requests). Today it keeps its own list and points to the Prefab Catalog or Delivery Scheduler. Each tool needs a small connection added first.
+- Other apps' chats showing up in the Assistant: the receiving address is built (`/api/chat/import`), but no app sends to it yet.
 - Per-project numbers on Home and the project overview (open RFIs, crew, look-ahead).
 - Which projects a Viewer can see. Today a Viewer sees every active project.
 - Permission templates (the Admin tab explains what they will replace).

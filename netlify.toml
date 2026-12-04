@@ -9,6 +9,12 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
+# The assistant waits on a model, so it asks for the longest synchronous time Netlify offers.
+# Netlify only honors more than 10 seconds on plans that allow it; the assistant is built to
+# work within 10 seconds either way (one short step per request).
+[functions."chat"]
+  timeout = 26
+
 # The Hub is a single-page app: these paths are handled by the app's own router,
 # so each one serves index.html. They are listed one by one, on purpose, instead of
 # one catch-all rule, so that nothing here can ever shadow the API. Every function
@@ -48,6 +54,11 @@
 
 [[redirects]]
   from = "/account"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/assistant"
   to = "/index.html"
   status = 200
 

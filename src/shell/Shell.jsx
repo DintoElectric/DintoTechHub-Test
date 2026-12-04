@@ -195,6 +195,7 @@ function CompanyNav({ onNavigate }) {
     { to: '/projects', label: 'Projects', icon: 'folder' },
     { to: '/tools', label: 'All tools', icon: 'grid' },
     { to: '/calendar', label: 'Calendar', icon: 'calendar' },
+    { to: '/assistant', label: 'Assistant', icon: 'chat' },
   ];
   const cls = ({ isActive }) => `nav-link${isActive ? ' active' : ''}`;
   return (
