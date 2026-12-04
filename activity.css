@@ -1,0 +1,86 @@
+/* Activity widget (see activity.js). Uses the Hub's own colors and classes (.side-widget, .tag,
+   .btn, .input); the fallbacks after each var() only matter if a variable is renamed. */
+
+/* — sidebar widget — */
+.activity-widget { gap: var(--space-3, 8px); }
+.activity-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2, 6px); }
+.activity-head h3 { margin: 0; }
+.activity-all { font-size: 12px; padding: 2px 8px; }
+.activity-status { margin: 0; font-size: 11px; line-height: 1.4; }
+.activity-list { display: flex; flex-direction: column; gap: var(--space-2, 6px); }
+
+.activity-item {
+  display: flex; flex-direction: column; gap: 3px; width: 100%;
+  text-align: left; font: inherit; font-size: 12px; color: inherit; cursor: pointer;
+  padding: var(--space-2, 6px) var(--space-3, 8px);
+  background: var(--color-bg, transparent);
+  border: 1px solid transparent; border-radius: var(--radius-sm, 4px);
+}
+.activity-item:hover { border-color: var(--color-divider, rgba(128, 128, 128, .35)); }
+.activity-item.attention, .activity-row.attention { border-left: 3px solid var(--color-accent, currentColor); }
+.activity-item-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2, 6px); }
+.activity-item .tag { font-size: 10px; padding: 2px 8px; }
+.activity-when { font-size: 11px; white-space: nowrap; color: var(--color-neutral-400, color-mix(in srgb, currentColor 55%, transparent)); }
+.activity-title {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-weight: 500; line-height: 1.35; overflow-wrap: anywhere;
+}
+.activity-meta { font-size: 11px; color: var(--color-neutral-400, color-mix(in srgb, currentColor 55%, transparent)); overflow-wrap: anywhere; }
+.activity-note { font-size: 11px; color: var(--color-neutral-300, color-mix(in srgb, currentColor 70%, transparent)); overflow-wrap: anywhere; }
+
+/* — the full list — */
+body.activity-open { overflow: hidden; }
+.activity-overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding: clamp(12px, 5vh, 56px) 12px; }
+.activity-overlay[hidden] { display: none; }
+.activity-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, #000 55%, transparent); animation: dinFade .15s ease-out; }
+.activity-panel {
+  position: relative; display: flex; flex-direction: column; width: min(760px, 100%); max-height: 100%;
+  color: var(--color-text, inherit); background: var(--color-surface, var(--color-bg, Canvas));
+  border: 1px solid var(--color-divider, rgba(128, 128, 128, .35)); border-radius: var(--radius-lg, 14px);
+  box-shadow: 0 24px 60px color-mix(in srgb, #000 40%, transparent);
+  animation: dinPanel .18s ease-out;
+}
+.activity-panel-head { display: flex; align-items: center; gap: var(--space-3, 8px); padding: var(--space-4, 12px) var(--space-6, 18px); border-bottom: 1px solid var(--color-divider, rgba(128, 128, 128, .35)); }
+.activity-panel-head h2 { font-size: 18px; margin: 0; }
+.activity-panel-head .activity-status { flex: 1; min-width: 0; }
+.activity-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3, 8px); padding: var(--space-3, 8px) var(--space-6, 18px); }
+.activity-chips { display: flex; flex-wrap: wrap; gap: var(--space-2, 6px); }
+.activity-chip {
+  font: inherit; font-size: 12px; cursor: pointer; padding: 3px 12px; border-radius: 999px;
+  color: var(--color-neutral-300, inherit); background: var(--color-bg, transparent);
+  border: 1px solid var(--color-divider, rgba(128, 128, 128, .35));
+}
+.activity-chip:hover { border-color: color-mix(in srgb, currentColor 45%, transparent); }
+.activity-chip[aria-pressed="true"] { border-color: var(--color-accent, currentColor); color: var(--color-accent-200, var(--color-accent, inherit)); }
+.activity-search { flex: 1 1 180px; width: auto; min-width: 140px; }
+.activity-rows { display: flex; flex-direction: column; gap: var(--space-2, 6px); padding: 0 var(--space-6, 18px) var(--space-3, 8px); overflow-y: auto; min-height: 120px; }
+.activity-empty { margin: var(--space-6, 18px) 0; text-align: center; }
+.activity-foot { display: flex; justify-content: center; padding: var(--space-2, 6px) var(--space-6, 18px) var(--space-4, 12px); min-height: 8px; }
+
+.activity-row { border: 1px solid transparent; border-radius: var(--radius-sm, 4px); background: var(--color-bg, transparent); }
+.activity-row:hover { border-color: var(--color-divider, rgba(128, 128, 128, .35)); }
+.activity-row-head {
+  display: flex; align-items: flex-start; gap: var(--space-3, 10px); width: 100%; text-align: left;
+  font: inherit; font-size: 13px; color: inherit; cursor: pointer; background: transparent; border: 0;
+  padding: var(--space-3, 8px) var(--space-3, 10px);
+}
+.activity-row-head .tag { flex: 0 0 auto; margin-top: 1px; }
+.activity-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.activity-row-head .activity-title { -webkit-line-clamp: 3; }
+.activity-row-head .activity-when { margin-top: 2px; }
+.activity-detail { padding: 0 var(--space-4, 12px) var(--space-4, 12px); font-size: 13px; display: flex; flex-direction: column; gap: var(--space-3, 10px); }
+.activity-detail[hidden] { display: none; }
+.activity-block h4 { font: 500 11px/1 var(--font-heading, inherit); letter-spacing: .06em; text-transform: uppercase; color: var(--color-neutral-400, inherit); margin: 0 0 var(--space-2, 6px); }
+.activity-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.activity-fields { display: grid; grid-template-columns: max-content 1fr; gap: 4px var(--space-4, 12px); margin: 0; }
+.activity-fields dt { color: var(--color-neutral-400, color-mix(in srgb, currentColor 55%, transparent)); }
+.activity-fields dd { margin: 0; overflow-wrap: anywhere; }
+.activity-findings { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.activity-foot-line { margin: 0; font-size: 11px; }
+
+@media (max-width: 640px) {
+  .activity-overlay { padding: 0; }
+  .activity-panel { border-radius: 0; height: 100%; }
+  .activity-panel-head .activity-status { display: none; }
+  .activity-panel-head, .activity-tools, .activity-rows { padding-inline: var(--space-4, 12px); }
+}
