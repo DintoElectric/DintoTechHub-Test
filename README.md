@@ -30,7 +30,8 @@ them over (see "First run" below).
    `package.json`, `netlify.toml`, `README.md` and the files in `netlify/functions/`.
 3. Commit and push. Netlify runs `npm install` and `npm run build` for you.
 4. Keep the Netlify environment variables you already have: `SESSION_SECRET`, `ADMIN_USERNAME`,
-   `ADMIN_PASSWORD`. Nothing new is required.
+   `ADMIN_PASSWORD`. Nothing new is required. (Safety adds two optional ones and needs a Netlify Database on the site;
+   see `docs/SAFETY.md`.)
 
 Because the app is built now, **Netlify's publish folder is `dist`**. `netlify.toml` already says so.
 
@@ -53,7 +54,7 @@ Because the app is built now, **Netlify's publish folder is `dist`**. `netlify.t
 | --- | --- | --- | --- | --- |
 | Public tools (Live) | yes | yes | yes | yes |
 | Signed-in tools (Beta) | no | yes | yes | yes |
-| Restricted tools (Tally, Closeout) | no | hidden | shown locked | yes |
+| Restricted tools (Tally, Closeout) | no | hidden | shown locked, or open if named on the tool's list (Safety) | yes |
 | Projects | no | yes (all active) | yes | yes |
 | Admin screens | no | no | no | yes |
 
@@ -68,6 +69,8 @@ npm run dev          # front end only, http://localhost:5173
 npx netlify dev      # front end and the API functions together
 ```
 
+Safety also needs its database. The Hub and every other tool run without it; only Safety's own screens need one. The tests below start a throwaway local one.
+
 Set the environment variables in a `.env` file for `netlify dev`:
 
 ```
@@ -75,6 +78,16 @@ SESSION_SECRET=any-long-random-string
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=choose-one
 ```
+
+### Tests
+
+```
+npm install --no-save @netlify/database-dev     # a throwaway local Postgres, not saved in package.json
+node --test --test-force-exit test/safety/*.test.mjs
+```
+
+The Safety tests cover who can open it (signed out, wrong person, viewer, named person, admin), the same-origin check, the
+Hub project sync, and Safety's own records, photos, reports and exports.
 
 ## Where things live
 
@@ -86,9 +99,15 @@ shared/catalog.js           module fields, starter tool list, first-run carry-ov
 shared/hub-session.js       one file other Dinto apps copy to accept the Hub's sign-in
 shared/assistant.js         assistant starter text, per-profile guidance, list item kinds
 netlify/functions/          the API: login, logout, session, modules, projects, users, account, prefs,
-                            notes, events, framecheck, chat, work, assistant-config, chat-import
+                            notes, events, framecheck, chat, work, assistant-config, chat-import,
+                            safety-api, safety-export
 netlify/functions/lib/      cookies and passwords (auth.js), data store (store.js), accounts (users.js),
-                            the assistant (assistant.js) and each person's task list (work.js)
+                            the assistant (assistant.js), each person's task list (work.js),
+                            the tool list and who may open each tool (modules-store.js)
+netlify/functions/lib/safety/   Safety's database, reports and access check
+netlify/database/migrations/    Safety's tables (all start with safety_), created on deploy
+public/safety/              Safety's screens, served at /safety/ and shown inside the Hub
+test/safety/                automated tests for Safety and for who may open it
 src/App.jsx                 page routes
 src/shell/                  top bar, side menus, shared pieces
 src/pages/                  Home, Projects, Project overview, Tools, Module host, Calendar, Assistant, Account, Admin
@@ -98,6 +117,7 @@ src/access.js               who can open what
 docs/MIGRATION.md           bringing the other Dinto apps under this sign-in and into this repo
 docs/MODULE-CONTRACT.md     how a module folder is laid out and how modules get added
 docs/ASSISTANT.md           turning the assistant on, what it does, limits, privacy, connecting other apps' chats
+docs/SAFETY.md              setting up Safety, who can open it, phones, what changed from the standalone site
 ```
 
 If you add a new top-level page in `src/App.jsx`, add a matching rule in `netlify.toml`. The page rules are
@@ -114,6 +134,14 @@ shows one person's chats to another, including Admins.
 To switch it on, set `ANTHROPIC_API_KEY` in Netlify and redeploy, then open Admin, Assistant and press Test the connection.
 Everything else (model, daily limit, chats from other apps) is optional. See `docs/ASSISTANT.md`.
 
+## Safety
+
+Safety (observations, incidents and near misses with photos, Word and PDF reports, OSHA recordkeeping and spreadsheet
+exports) is built in. It uses the Hub sign-in and is a Restricted tool: Admins plus the accounts an Admin ticks under
+Admin, Tools and modules, never View-only accounts. It stores records in a Netlify Database, shows inside the Hub, and
+also opens full screen at `/safety/` for phones. Setup steps are in `docs/SAFETY.md`. Data from the old standalone
+Safety site is not moved over.
+
 ## Changing the look
 
 All colors and both font families live in one block at the top of `src/styles.css` (the `:root` variables). The side menu
@@ -127,4 +155,5 @@ re-maps those variables to cream-on-maroon just below `.sidebar.project`. The fo
 - Other apps' chats showing up in the Assistant: the receiving address is built (`/api/chat/import`), but no app sends to it yet.
 - Per-project numbers on Home and the project overview (open RFIs, crew, look-ahead).
 - Which projects a Viewer can see. Today a Viewer sees every active project.
-- Permission templates (the Admin tab explains what they will replace).
+- Permission templates (the Admin tab explains what they will replace). Until then, a Restricted tool has a hand-picked list of accounts, which is how Safety is limited to two people.
+- Moving existing records from the standalone Safety site into the Hub (only needed if it holds real data).

@@ -6,6 +6,10 @@ import { useTitle } from '../hooks.js';
 // Only follow same-site paths after signing in.
 const safeNext = (n) => (typeof n === 'string' && n.startsWith('/') && !n.startsWith('//') ? n : '/');
 
+// Pages that are not part of the Hub's router (the Safety app is its own page) need a normal
+// page load, not a router navigation.
+const isOutsideRouter = (n) => /^\/safety(\/|$|\?|#)/.test(n);
+
 export default function Login() {
   useTitle('Sign in');
   const { user, login } = useAuth();
@@ -17,6 +21,7 @@ export default function Login() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  if (user && isOutsideRouter(next)) { window.location.replace(next); return null; }
   if (user) return <Navigate to={next} replace />;
 
   const submit = async (e) => {
@@ -25,6 +30,7 @@ export default function Login() {
     setError('');
     try {
       await login(username.trim(), password);
+      if (isOutsideRouter(next)) { window.location.replace(next); return; }
       navigate(next, { replace: true });
     } catch (err) {
       setError(err.message || 'Could not sign in');

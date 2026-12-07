@@ -9,13 +9,25 @@ import { Glyph, Tag } from '../../shell/parts.jsx';
 const VIS_LABEL = {
   public: 'Public (no sign-in)',
   'signed-in': 'Signed-in users',
-  restricted: 'Restricted (admins only for now)',
+  restricted: 'Restricted (admins and the people you pick)',
 };
 const EMBED_LABEL = {
   iframe: 'Shown inside the Hub',
   external: 'Opens in a new tab',
   native: 'Code in this repo',
 };
+
+// The people an admin can pick for a restricted tool: accounts that are not viewers.
+function usePickableUsers(enabled) {
+  const [users, setUsers] = useState([]);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    api.get('/api/users').then((r) => { if (live) setUsers((r.users || r || []).filter((u) => u.role !== 'viewer' && u.role !== 'admin')); }).catch(() => {});
+    return () => { live = false; };
+  }, [enabled]);
+  return users;
+}
 
 const blank = () => normalizeModule({ name: '', status: 'Beta', category: 'Other', visibility: 'signed-in', embed: 'iframe', icon: 'grid', projectMenu: true });
 
@@ -30,6 +42,7 @@ export default function AdminModules() {
   const [overId, setOverId] = useState('');
   const formRef = useRef(null);
   const formKey = form ? (isNew ? 'new' : form.id) : '';
+  const pickable = usePickableUsers(form?.visibility === 'restricted');
   useEffect(() => {
     if (formKey && formRef.current) {
       formRef.current.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -201,6 +214,31 @@ export default function AdminModules() {
             <label className="field"><span>Logo fit</span>
               <select className="select" value={form.logoFit} onChange={(e) => set('logoFit', e.target.value)}><option value="contain">Contain</option><option value="cover">Cover</option></select>
             </label>
+            {form.visibility === 'restricted' && (
+              <fieldset className="field wide" style={{ border: 0, padding: 0, margin: 0 }}>
+                <legend style={{ padding: 0 }}><span>Accounts that can open it (admins always can)</span></legend>
+                {pickable.length === 0 && <p className="small muted">No user accounts to pick from yet. Add one under Admin, Users.</p>}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 18px', marginTop: 6 }}>
+                  {pickable.map((u) => {
+                    const name = u.username.toLowerCase();
+                    const on = (form.allowedUsers || []).includes(name);
+                    return (
+                      <label key={u.username} className="check">
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          onChange={(e) => set('allowedUsers', e.target.checked ? [...(form.allowedUsers || []), name] : (form.allowedUsers || []).filter((n) => n !== name))}
+                        />
+                        <span>{u.username}{u.profile ? <span className="muted"> ({u.profile})</span> : null}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {(form.allowedUsers || []).filter((n) => !pickable.some((u) => u.username.toLowerCase() === n)).length > 0 && (
+                  <p className="tiny muted" style={{ marginTop: 6 }}>Also listed, but no longer an account that can use it: {(form.allowedUsers || []).filter((n) => !pickable.some((u) => u.username.toLowerCase() === n)).join(', ')}</p>
+                )}
+              </fieldset>
+            )}
             <label className="check wide"><input type="checkbox" checked={form.projectMenu} onChange={(e) => set('projectMenu', e.target.checked)} /><span>Show in each project's tool menu</span></label>
           </div>
 

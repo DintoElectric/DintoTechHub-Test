@@ -4,6 +4,8 @@
 
 [build.environment]
   NODE_VERSION = "20"
+  # Installed packages are not our code; a short environment value can match text inside them.
+  SECRETS_SCAN_OMIT_PATHS = "node_modules/**"
 
 [functions]
   directory = "netlify/functions"
@@ -14,6 +16,12 @@
 # work within 10 seconds either way (one short step per request).
 [functions."chat"]
   timeout = 26
+
+# Safety builds Word, PDF and Excel files. These packages read data files from disk when they run,
+# so they ship as real packages instead of being bundled into the function.
+[functions."safety-export"]
+  external_node_modules = ["pdfkit", "exceljs", "docx"]
+  included_files = ["node_modules/pdfkit/js/data/**"]
 
 # The Hub is a single-page app: these paths are handled by the app's own router,
 # so each one serves index.html. They are listed one by one, on purpose, instead of
@@ -71,6 +79,20 @@
   from = "/admin/*"
   to = "/index.html"
   status = 200
+
+# Safety is its own page (public/safety/), shown inside the Hub in a frame and also opened full
+# screen on phones. It gets a stricter content policy than the rest of the Hub.
+[[redirects]]
+  from = "/safety"
+  to = "/safety/"
+  status = 301
+
+[[headers]]
+  for = "/safety/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'"
+    Permissions-Policy = "camera=(self), geolocation=(), microphone=()"
+    Cache-Control = "no-cache"
 
 [[headers]]
   for = "/*"

@@ -1,0 +1,10 @@
+{
+  "id": "safety",
+  "name": "Safety",
+  "blurb": "Safety observations, incidents and OSHA records, with Word, PDF and spreadsheet reports.",
+  "category": "Field",
+  "icon": "shield",
+  "status": "Beta",
+  "visibility": "restricted",
+  "projectMenu": true
+}
