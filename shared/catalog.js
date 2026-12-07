@@ -73,7 +73,7 @@ export function normalizeModule(input, base = {}) {
 
 // `match` finds an older hub app that is the same tool, by name or address.
 export const CATALOG = [
-  { id: 'drawings', name: 'Drawings', blurb: 'Current revisions, version history and compare.', category: 'Drawings and field docs', status: 'Beta', icon: 'file', match: /compar|drawing/i },
+  { id: 'drawings', name: 'Drawings', blurb: 'Current revisions, version history and compare.', category: 'Drawings and field docs', status: 'Beta', embed: 'native', icon: 'file', match: /compar|drawing/i },
   { id: 'as-built-viewer', name: 'As-Built Viewer', blurb: 'Panel schedules and as-built drawings, reached by QR.', category: 'Drawings and field docs', status: 'Live', visibility: 'public', url: 'https://asbuiltviewer.netlify.app/', icon: 'qr', match: /as-?built/i },
   { id: 'matterport', name: 'Matterport Viewer', blurb: 'Walk a scanned space in 3D, with 360 photos.', category: 'Drawings and field docs', status: 'Planned', icon: 'camera', projectMenu: true },
   { id: 'manpower', name: 'Manpower Tracker', blurb: 'Crew assignments, transfers and the schedule by job.', category: 'Field', status: 'Beta', icon: 'users', match: /manpower/i },

@@ -6,9 +6,9 @@ import { useTitle } from '../hooks.js';
 // Only follow same-site paths after signing in.
 const safeNext = (n) => (typeof n === 'string' && n.startsWith('/') && !n.startsWith('//') ? n : '/');
 
-// Pages that are not part of the Hub's router (the Safety app is its own page) need a normal
+// Pages that are not part of the Hub's router (the Safety and Drawings apps are their own pages) need a normal
 // page load, not a router navigation.
-const isOutsideRouter = (n) => /^\/safety(\/|$|\?|#)/.test(n);
+const isOutsideRouter = (n) => /^\/(safety|drawings)(\/|$|\?|#)/.test(n);
 
 export default function Login() {
   useTitle('Sign in');

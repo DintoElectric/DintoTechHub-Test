@@ -1,0 +1,110 @@
+/* hub-theme.css - puts the Drawing Viewer screens in the Tech Hub's parchment-and-brick look.
+   The viewer was built dark: its "neutral" and "accent" ramps run light (100) to dark (900) and its text
+   uses the light end. Here both ramps are turned around (100 is now the darkest ink, 900 the palest tint)
+   so every rule that says "light text on a dark panel" becomes "dark ink on a cream panel" without
+   touching each rule. Colors that carry meaning (older rev red, newer rev cyan, note categories) stay. */
+
+:root {
+  --color-bg: #EFE5D1;
+  --color-surface: #F8F1E2;
+  --color-text: #2E2220;
+  --color-accent: #8B2A2F;
+  --color-accent-2: #96302F;
+  --color-divider: color-mix(in srgb, #2E2220 16%, transparent);
+
+  --color-neutral-100: #2E2220;
+  --color-neutral-200: #3B2D29;
+  --color-neutral-300: #4A3A36;
+  --color-neutral-400: #5A4A45;
+  --color-neutral-500: #6F6056;
+  --color-neutral-600: #8A7A6B;
+  --color-neutral-700: #B7A88D;
+  --color-neutral-800: #D6C7AA;
+  --color-neutral-900: #E4D7BE;
+
+  --color-accent-100: #3F0F18;
+  --color-accent-200: #5F1B24;
+  --color-accent-300: #75222A;
+  --color-accent-400: #8B2A2F;
+  --color-accent-500: #A33B3A;
+  --color-accent-600: #B8605A;
+  --color-accent-700: #D9A99B;
+  --color-accent-800: #EBD9C7;
+  --color-accent-900: #F3E8D6;
+  --color-accent-2-100: #3F0F18;
+  --color-accent-2-200: #5F1B24;
+  --color-accent-2-300: #75222A;
+  --color-accent-2-400: #96302F;
+  --color-accent-2-500: #A33B3A;
+  --color-accent-2-600: #B8605A;
+  --color-accent-2-700: #D9A99B;
+  --color-accent-2-800: #EBD9C7;
+  --color-accent-2-900: #F3E8D6;
+
+  --font-heading: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading-weight: 600;
+  --font-body: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --shadow-sm: 0 0 0 1px #D6C7AA;
+  --shadow-md: 0 0 0 1px #D6C7AA, 0 6px 18px rgba(60, 30, 20, .14);
+  --shadow-lg: 0 0 0 1px #B7A88D, 0 16px 40px rgba(60, 30, 20, .22);
+
+  --hub-danger: #9A2A2A;
+  --hub-warn: #85561A;
+  --hub-paper: #F8F1E2;
+  --hub-canvas: #2A201D;
+}
+
+body { font-size: 16px; }
+
+/* Sheet and compare viewers: a dark ground behind the paper makes drawings stand out. The floating
+   controls over it are cream chips (see the .legend / .toast rules below). */
+.canvas { background: var(--hub-canvas); }
+
+/* ---- top bar and navigation ---- */
+.hub-back {
+  display: inline-flex; align-items: center; gap: 6px; margin-left: 14px;
+  font-size: 14px; font-weight: 500; color: var(--color-accent-400);
+}
+.hub-back:hover { color: #5F1B24; }
+.hub-back { white-space: nowrap; }
+/* narrow screens: keep the top bar on one line */
+@media (max-width: 640px) {
+  .topbar .brand .name, .topbar .lbl { display: none; }
+  .hub-back { margin-left: 4px; }
+}
+.embedded .standalone-only,
+.embedded #topbarUser,
+.embedded .topbar .brand,
+.embedded .topbar .vrule { display: none !important; }
+.embedded .topbar { padding-left: 0; background: transparent; box-shadow: none; border-bottom: 0; }
+
+/* ---- sign-in gate ---- */
+.gate { background: var(--color-bg); }
+
+/* ---- notes and the import panel ---- */
+.note {
+  margin: 0 0 16px; padding: 12px 14px; border-radius: 8px;
+  background: #F2E4C2; box-shadow: inset 0 0 0 1px #DCC587; color: #4A3A36; font-size: 14px;
+}
+.imp {
+  margin-top: 34px; padding: 18px 20px; border-radius: 12px; background: var(--color-surface);
+  box-shadow: 0 0 0 1px var(--color-neutral-800); max-width: 720px;
+}
+.imp h3 { font-size: 17px; margin: 0 0 8px; }
+.imp p { font-size: 14px; margin: 0 0 12px; }
+.imp-err { color: var(--hub-danger); }
+.imp-bar { height: 8px; border-radius: 99px; background: var(--color-neutral-900); margin: 4px 0 14px; overflow: hidden; }
+.imp-bar > div { height: 100%; background: var(--color-accent-400); transition: width .3s; }
+
+/* ---- messages that were light-on-dark red ---- */
+.cp-start-msg.err, .save-status.error { color: var(--hub-danger); }
+.sv-actions .btn[data-act="delete"]:hover { color: var(--hub-danger); }
+
+/* ---- floating chips and dialogs over the dark viewer ground ---- */
+.backdrop { background: rgba(46, 34, 32, .55); }
+.toast { background: rgba(248, 241, 226, .97); box-shadow: 0 0 0 1px var(--color-accent-700), 0 12px 30px rgba(60, 30, 20, .3); }
+.toast.err { box-shadow: 0 0 0 1px var(--hub-danger), 0 12px 30px rgba(60, 30, 20, .3); }
+
+/* ---- selection ring on color swatches (was white on dark) ---- */
+.cpk-sw[aria-pressed="true"], .cpk-custom.on { box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-text); }

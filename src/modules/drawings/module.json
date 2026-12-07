@@ -1,0 +1,11 @@
+{
+  "id": "drawings",
+  "name": "Drawings",
+  "blurb": "Current revisions, version history and compare for drawing sets.",
+  "category": "Drawings and field docs",
+  "icon": "file",
+  "status": "Beta",
+  "visibility": "signed-in",
+  "projectMenu": true,
+  "logo": "drawing-compare.png"
+}

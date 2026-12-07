@@ -94,6 +94,20 @@
     Permissions-Policy = "camera=(self), geolocation=(), microphone=()"
     Cache-Control = "no-cache"
 
+# Drawings is also its own page (public/drawings/), shown inside the Hub in a frame and opened full
+# screen on tablets. It loads its PDF and icon libraries from public CDNs, so it has no script policy,
+# but only this site may frame it.
+[[redirects]]
+  from = "/drawings"
+  to = "/drawings/"
+  status = 301
+
+[[headers]]
+  for = "/drawings/*"
+  [headers.values]
+    Content-Security-Policy = "frame-ancestors 'self'"
+    Cache-Control = "no-cache"
+
 [[headers]]
   for = "/*"
   [headers.values]
