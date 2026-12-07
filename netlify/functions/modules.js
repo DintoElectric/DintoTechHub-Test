@@ -1,38 +1,32 @@
 import { hubStore } from './lib/store.js';
 import { jsonResponse } from './lib/auth.js';
 import { getFreshSession } from './lib/users.js';
-import { buildModules, normalizeModule } from '../../shared/catalog.js';
+import { normalizeModule } from '../../shared/catalog.js';
+import { loadModules, saveModules, mayOpen } from './lib/modules-store.js';
 
-const KEY = 'modules';
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
-
-// First run: build the list from the previous hub's saved "apps" (if there are any) plus the
-// Dinto catalog, then save it. After that, only an admin changes it.
-async function loadModules(store) {
-  const saved = await store.get(KEY, { type: 'json' });
-  if (Array.isArray(saved)) return saved.map((m) => normalizeModule(m));
-  const legacy = await store.get('apps', { type: 'json' });
-  const built = buildModules(legacy);
-  await store.setJSON(KEY, built);
-  return built;
-}
 
 // What each kind of visitor may see:
 //   admin    everything
-//   user     everything; restricted modules come back locked, without their address
+//   user     everything; restricted modules come back locked, without their address, unless the
+//            module's allowedUsers list names this account
 //   viewer   public and signed-in modules; restricted ones are hidden
 //   (none)   public modules only
-function visibleTo(modules, role) {
+// Only admins see the allowedUsers list itself.
+function visibleTo(modules, session) {
+  const role = session?.role || null;
   const out = [];
   for (const m of modules) {
     if (role === 'admin') { out.push({ ...m, locked: false }); continue; }
-    if (!role) { if (m.visibility === 'public') out.push({ ...m, locked: false }); continue; }
+    const { allowedUsers: _hidden, ...pub } = m;
+    if (!role) { if (m.visibility === 'public') out.push({ ...pub, locked: false }); continue; }
     if (m.visibility === 'restricted') {
       if (role === 'viewer') continue;
-      out.push({ ...m, url: '', logo: '', locked: true });
+      if (mayOpen(m, session)) { out.push({ ...pub, locked: false }); continue; }
+      out.push({ ...pub, url: '', logo: '', locked: true });
       continue;
     }
-    out.push({ ...m, locked: false });
+    out.push({ ...pub, locked: false });
   }
   return out;
 }
@@ -43,7 +37,7 @@ export default async (req) => {
 
   if (req.method === 'GET') {
     const modules = await loadModules(store);
-    return jsonResponse({ modules: visibleTo(modules, session?.role || null) });
+    return jsonResponse({ modules: visibleTo(modules, session) });
   }
 
   if (!session || session.role !== 'admin') {
@@ -64,7 +58,7 @@ export default async (req) => {
     const mod = normalizeModule({ ...body, id });
     if (!mod.name) return jsonResponse({ error: 'A name is required' }, { status: 400 });
     modules.push(mod);
-    await store.setJSON(KEY, modules);
+    await saveModules(store, modules);
     return jsonResponse({ modules });
   }
 
@@ -79,7 +73,7 @@ export default async (req) => {
         if (byId.has(id)) { ordered.push(byId.get(id)); byId.delete(id); }
       }
       for (const m of byId.values()) ordered.push(m); // anything not named keeps a place at the end
-      await store.setJSON(KEY, ordered);
+      await saveModules(store, ordered);
       return jsonResponse({ modules: ordered });
     }
 
@@ -91,7 +85,7 @@ export default async (req) => {
     next.id = modules[idx].id;
     if (!next.name) return jsonResponse({ error: 'A name is required' }, { status: 400 });
     modules[idx] = next;
-    await store.setJSON(KEY, modules);
+    await saveModules(store, modules);
     return jsonResponse({ modules });
   }
 
@@ -99,7 +93,7 @@ export default async (req) => {
     const body = await req.json().catch(() => ({}));
     if (!body.id) return jsonResponse({ error: 'id is required' }, { status: 400 });
     const next = modules.filter((m) => m.id !== body.id);
-    await store.setJSON(KEY, next);
+    await saveModules(store, next);
     return jsonResponse({ modules: next });
   }
 

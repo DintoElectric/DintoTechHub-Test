@@ -1,4 +1,5 @@
 import { DEFAULT_GENERAL, DEFAULT_PROFILE_GUIDES } from '../../../shared/assistant.js';
+import { mayOpen } from './modules-store.js';
 import { DEFAULT_PROJECTS, buildModules, normalizeModule } from '../../../shared/catalog.js';
 import { addItem, changeItem, formatTime, loadWork, removeItem } from './work.js';
 
@@ -56,7 +57,7 @@ async function loadModulesList(store) {
   return buildModules(await store.get('apps', { type: 'json' }));
 }
 
-const canOpen = (session, m) => m.visibility !== 'restricted' || session.role === 'admin';
+const canOpen = (session, m) => mayOpen(m, session);
 
 // ---- Dates -----------------------------------------------------------------------------
 

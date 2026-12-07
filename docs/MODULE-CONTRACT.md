@@ -31,9 +31,12 @@ Folders that start with an underscore are ignored. `src/modules/_template/` is a
 | `id` | lowercase letters, numbers and dashes. Must match the folder name. |
 | `category` | Project management, Drawings and field docs, Field, Prefab and materials, Estimating, External, Other |
 | `status` | Live, Beta, Planned, Proposed |
-| `visibility` | `public` (no sign-in), `signed-in`, `restricted` (admins only until permission templates) |
+| `visibility` | `public` (no sign-in), `signed-in`, `restricted` (admins, plus the accounts named in `allowedUsers`; never Viewers) |
 | `icon` | any name from `src/icons.jsx` |
 | `projectMenu` | show it in every project's tool menu |
+
+A restricted tool also has an `allowedUsers` list (lowercase account names). It is not set in `module.json`; an Admin ticks
+the names under **Admin → Tools and modules → edit**. Admins always pass. The Hub hides the list from everyone else.
 
 After a folder is deployed, go to **Admin → Tools and modules**. It appears under "Found in this repo, not
 listed yet". Choose "Add to the Hub" and save. From then on it is edited and ordered like any other tool.
@@ -59,6 +62,27 @@ import { canAccess } from '../../access.js';
   Every key starts with `<id>:` (for example `tool-register:scans`).
 - Never read or write keys that do not start with the module's own prefix. The one exception is reading the
   signed-in person through `getFreshSession`.
+- A module that is not public must also check **its own** access on the server, not just hide the menu entry. Call
+  `requireModuleAccess(store, session, '<id>')` from `netlify/functions/lib/modules-store.js` after `getFreshSession`.
+  It applies the visibility and `allowedUsers` set in Admin. (`mayOpen(mod, session)` is the same rule for a module
+  you already loaded.) A module that is not listed in the Hub yet is open to Admins only.
+- Mutating requests (POST, PUT, DELETE) should also pass the same-origin check, `checkOrigin`, as
+  `netlify/functions/lib/safety/auth.js` does.
+- A module that needs a real database uses the site's Netlify Database. Put its migrations in
+  `netlify/database/migrations/` and start every table and index name with `<id>_` (Safety uses `safety_`).
+  Small settings and lists can stay in the blob store.
+
+## Modules that are a static page
+
+Not every module has to be React. Safety is plain JavaScript in `public/safety/`, served at `/safety/`. Its Hub module
+(`src/modules/safety/`) is a short wrapper that frames that page at `/safety/?embed=1`, passing `hubProject=<project id>`
+when it is opened from a project, and offers a full-screen link for phones. The page reads those two query values:
+`embed=1` hides its own top bar so there is only one set of chrome, and `hubProject` pre-selects the project.
+If the page is not signed in it sends the person to `/login?next=<its address>` (the Hub sign-in does a full page load
+for `/safety` addresses), and if it is framed it shows a link that opens the sign-in in the whole window.
+
+If you do this, add a `[[headers]]` rule in `netlify.toml` for the folder with a content security policy that includes
+`frame-ancestors 'self'`, and a redirect from `/<id>` to `/<id>/`.
 
 ## Adding a module: three ways
 

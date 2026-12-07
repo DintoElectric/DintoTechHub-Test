@@ -15,7 +15,8 @@ export const CATEGORIES = [
 export const STATUSES = ['Live', 'Beta', 'Planned', 'Proposed'];
 
 // public: anyone, no sign-in (QR/public view).  signed-in: any account.
-// restricted: admins only for now; permission templates will replace this later.
+// restricted: admins, plus any accounts named in the tool's `allowedUsers` list. Permission
+// templates will replace this later. Viewer accounts never get restricted tools.
 export const VISIBILITIES = ['public', 'signed-in', 'restricted'];
 
 // iframe: shown inside the Hub.  external: opens in a new tab.
@@ -24,7 +25,7 @@ export const EMBEDS = ['iframe', 'external', 'native'];
 
 export const ICONS = [
   'file', 'qr', 'camera', 'users', 'wrench', 'box', 'truck', 'bulb', 'hash',
-  'clipboard', 'panel', 'out', 'help', 'stack', 'bars', 'calendar', 'meeting', 'grid', 'folder',
+  'clipboard', 'panel', 'out', 'help', 'stack', 'bars', 'calendar', 'meeting', 'grid', 'folder', 'shield',
 ];
 
 export const PHASES = ['Pre-construction', 'Construction', 'Closeout', 'Warranty', 'Complete'];
@@ -36,6 +37,18 @@ export const ROLES = ['admin', 'user', 'viewer'];
 
 const t = (v, d = '') => (typeof v === 'string' ? v.trim() : d);
 const pick = (v, list, d) => (list.includes(v) ? v : d);
+
+// A list of account names, lower case, no repeats. Used by `allowedUsers`.
+const nameList = (v) => {
+  const raw = Array.isArray(v) ? v : [];
+  const out = [];
+  for (const n of raw) {
+    const name = typeof n === 'string' ? n.trim().toLowerCase() : '';
+    if (name && name.length <= 64 && !out.includes(name)) out.push(name);
+    if (out.length >= 100) break;
+  }
+  return out;
+};
 
 export function normalizeModule(input, base = {}) {
   const x = { ...base, ...input };
@@ -49,6 +62,7 @@ export function normalizeModule(input, base = {}) {
     category,
     status: pick(x.status, STATUSES, 'Beta'),
     visibility: pick(x.visibility, VISIBILITIES, 'signed-in'),
+    allowedUsers: nameList(x.allowedUsers),
     embed: pick(x.embed, EMBEDS, category === 'External' ? 'external' : 'iframe'),
     icon: pick(x.icon, ICONS, 'grid'),
     projectMenu: x.projectMenu === undefined ? category !== 'External' : !!x.projectMenu,
