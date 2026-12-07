@@ -14,6 +14,13 @@ export const CATEGORIES = [
 
 export const STATUSES = ['Live', 'Beta', 'Planned', 'Proposed'];
 
+// A tool with this status is parked. Nobody sees it in the Hub: not in menus, All tools, search,
+// direct links or the Assistant, and the server does not send it to anyone but an admin. Admins
+// still list and edit it, under its own "Proposed" heading in Admin -> Modules. Changing the
+// status brings it back.
+export const HIDDEN_STATUS = 'Proposed';
+export const isHidden = (mod) => !!mod && mod.status === HIDDEN_STATUS;
+
 // public: anyone, no sign-in (QR/public view).  signed-in: any account.
 // restricted: admins, plus any accounts named in the tool's `allowedUsers` list. Permission
 // templates will replace this later. Viewer accounts never get restricted tools.

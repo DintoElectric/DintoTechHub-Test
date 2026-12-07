@@ -1,23 +1,26 @@
 import { hubStore } from './lib/store.js';
 import { jsonResponse } from './lib/auth.js';
 import { getFreshSession } from './lib/users.js';
-import { normalizeModule } from '../../shared/catalog.js';
+import { normalizeModule, isHidden } from '../../shared/catalog.js';
 import { loadModules, saveModules, mayOpen } from './lib/modules-store.js';
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
 
 // What each kind of visitor may see:
-//   admin    everything
+//   admin    everything, including Proposed tools (they need them for the Admin list; the Hub's own
+//            pages leave them out)
 //   user     everything; restricted modules come back locked, without their address, unless the
 //            module's allowedUsers list names this account
 //   viewer   public and signed-in modules; restricted ones are hidden
 //   (none)   public modules only
+// Proposed tools are never sent to anyone but an admin, whatever their visibility says.
 // Only admins see the allowedUsers list itself.
 function visibleTo(modules, session) {
   const role = session?.role || null;
   const out = [];
   for (const m of modules) {
     if (role === 'admin') { out.push({ ...m, locked: false }); continue; }
+    if (isHidden(m)) continue;
     const { allowedUsers: _hidden, ...pub } = m;
     if (!role) { if (m.visibility === 'public') out.push({ ...pub, locked: false }); continue; }
     if (m.visibility === 'restricted') {

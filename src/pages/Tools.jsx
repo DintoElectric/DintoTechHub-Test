@@ -52,7 +52,6 @@ export default function Tools() {
         <span><span className="tag live">Live</span> Open to everyone, including QR links</span>
         <span><span className="tag beta">Beta</span> Signed-in users only</span>
         <span><span className="tag planned">Planned</span> On your list</span>
-        <span><span className="tag proposed">Proposed</span> Suggested Procore replacement</span>
       </div>
 
       {loading ? <Loading /> : sections.length === 0 ? (
