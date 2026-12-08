@@ -119,7 +119,7 @@ export default async (req) => {
     const projects = await loadProjectsList(store);
     const results = [];
     for (const call of calls) {
-      const r = await runTool(call.name, call.input, { store, username: me, projects });
+      const r = await runTool(call.name, call.input, { store, username: me, projects, today });
       if (r.label) reply.actions.push({ label: r.label, ok: !r.isError });
       else if (r.isError) reply.actions.push({ label: 'That change did not go through', ok: false });
       if (r.changed) changed = true;

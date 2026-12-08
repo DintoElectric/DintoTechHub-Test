@@ -3,8 +3,11 @@ import { jsonResponse } from './lib/auth.js';
 import { getFreshSession } from './lib/users.js';
 import { DEFAULT_PROJECTS } from '../../shared/catalog.js';
 import { addItem, changeItem, loadWork, removeItem } from './lib/work.js';
+import { loadRepeats, materialize, plausibleToday } from './lib/repeats.js';
 
 // The signed-in person's own task and appointment list. Viewer accounts do not have one.
+//   GET  /api/work?today=YYYY-MM-DD   the list and the repeating tasks (and creates any repeating task that has come due)
+//   POST /api/work                    add; send parentId to make it the next step after an earlier task
 
 async function loadProjects(store) {
   const saved = await store.get('projects', { type: 'json' });
@@ -18,7 +21,12 @@ export default async (req) => {
   if (session.role === 'viewer') return jsonResponse({ error: 'This account does not have a task list' }, { status: 403 });
   const me = session.username;
 
-  if (req.method === 'GET') return jsonResponse({ items: await loadWork(store, me) });
+  if (req.method === 'GET') {
+    // The page sends the person's local date so repeating tasks that have come due are created before the list is returned.
+    const today = new URL(req.url).searchParams.get('today');
+    if (plausibleToday(today)) await materialize(store, me, today);
+    return jsonResponse({ items: await loadWork(store, me), repeats: await loadRepeats(store, me) });
+  }
 
   const body = await req.json().catch(() => ({}));
   const projects = await loadProjects(store);
@@ -26,7 +34,7 @@ export default async (req) => {
   if (req.method === 'POST') {
     const { item, error } = await addItem(store, me, {
       kind: body.kind || 'task', title: body.title, due: body.due || '', time: body.time || '',
-      project: body.project || '', notes: body.notes || '',
+      project: body.project || '', notes: body.notes || '', parentId: body.parentId,
     }, projects);
     if (error) return jsonResponse({ error }, { status: 400 });
     return jsonResponse({ item, items: await loadWork(store, me) });

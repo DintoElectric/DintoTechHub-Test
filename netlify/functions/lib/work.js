@@ -162,10 +162,20 @@ export async function syncEvent(store, username, item, { remove = false } = {}) 
   await store.setJSON('events', events);
 }
 
+// `input.parentId` makes the new task the next step after an earlier one (a chain). The earlier task can be open
+// or finished. The new one remembers its title, so the link still reads properly if the earlier one is later
+// deleted or ages out, and it starts in the same project unless it is given another.
 export async function addItem(store, username, input, projects) {
   const items = await loadWork(store, username);
   const { item, error } = buildItem(input, null, projects, items);
   if (error) return { error };
+  if (input.parentId !== undefined && input.parentId !== null && input.parentId !== '') {
+    const parent = items.find((i) => i.id === String(input.parentId));
+    if (!parent) return { error: `No item with id "${input.parentId}" to follow` };
+    item.parentId = parent.id;
+    item.parentTitle = String(parent.title || '').slice(0, 200);
+    if (!item.project && parent.project) item.project = parent.project;
+  }
   items.push(item);
   await saveWork(store, username, items);
   await syncEvent(store, username, item);

@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
 import { Loading } from '../shell/parts.jsx';
-import { isoOf, localToday, splitDone, splitToday, tomorrowOf } from './todayLogic.js';
+import { WEEKDAYS, describeRule, nextOn, ordinal } from '../../shared/repeats.js';
+import { chainOf, isoOf, linkedIds, localToday, parentTitleOf, splitDone, splitToday, tomorrowOf } from './todayLogic.js';
 import './today.css';
 
 const dayLabel = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
@@ -18,6 +19,7 @@ const MAX_SHOWN = 8;
 const MAX_DONE = 8;
 const MAX_NOTE = 2000;   // the same limit the Hub enforces on saving
 const NOTE_PAUSE = 1200; // a note saves this long after you stop typing, and when you click away
+const DAYS_OF_MONTH = Array.from({ length: 31 }, (_, n) => n + 1);
 
 const without = (obj, key) => { const { [key]: _gone, ...rest } = obj; return rest; };
 
@@ -25,23 +27,42 @@ const without = (obj, key) => { const { [key]: _gone, ...rest } = obj; return re
 // Assistant keeps) that are due today or already late. Each one can be ticked off or moved to tomorrow,
 // and each can carry a note (status updates, contact details, anything worth keeping with the task). Tasks
 // finished in the last week stay listed underneath, so their notes can still be read and added to.
+//
+// Two more things live here:
+//  - A task can repeat: on a day of the month ("the 10th") or a day of the week ("Monday"). The Hub makes a
+//    fresh task for each day it applies, so it shows up in this box on that day.
+//  - A finished task can have a next step built on it. The steps stay linked, and each task can show the
+//    whole chain with what was noted along the way.
 export default function TodayTasks() {
   const { projects } = useData();
   const [items, setItems] = useState(null); // null while the first load is running
+  const [repeats, setRepeats] = useState([]);
   const [today, setToday] = useState(localToday);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
-  const [note, setNote] = useState(null);   // { text, id?, fields? }: a message, with Undo when fields are given
+  const [note, setNote] = useState(null);   // { text, id?, fields?, next? }: a message, with Undo when fields are given
   const [showAll, setShowAll] = useState(false);
   const [showUndated, setShowUndated] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [showAllDone, setShowAllDone] = useState(false);
+  const [showRepeats, setShowRepeats] = useState(false);
+  const [confirmStop, setConfirmStop] = useState('');
   const [title, setTitle] = useState('');
   const [addFor, setAddFor] = useState('today');
+  const [repeatOn, setRepeatOn] = useState(false);
+  const [repType, setRepType] = useState('monthly');
+  const [repMonthDay, setRepMonthDay] = useState(() => Number(localToday().slice(8)));
+  const [repWeekday, setRepWeekday] = useState(() => new Date().getDay());
   const [adding, setAdding] = useState(false);
   const [openNotes, setOpenNotes] = useState({}); // id -> true while that task's notes are showing
+  const [openChain, setOpenChain] = useState({}); // id -> true while that task's chain is showing
   const [drafts, setDrafts] = useState({});       // id -> the text being typed, until it is saved
   const [saved, setSaved] = useState({});         // id -> 'saving' | 'saved' | 'error'
+  const [nextFor, setNextFor] = useState('');     // the finished task a next step is being written for
+  const [nextTitle, setNextTitle] = useState('');
+  const [nextWhen, setNextWhen] = useState('today');
+  const [nextDate, setNextDate] = useState('');
+  const [nextBusy, setNextBusy] = useState(false);
   const timer = useRef(null);
   const addInput = useRef(null);
   const itemsRef = useRef(items);
@@ -49,27 +70,36 @@ export default function TodayTasks() {
   const justOpened = useRef('');                  // the task whose notes were just opened, to put the cursor there
   const pending = useRef({});                     // id -> typed text that has not been sent yet
   const queue = useRef(Promise.resolve());
+  const edits = useRef(0);                        // counts changes made on this page, so a refresh never undoes one
   itemsRef.current = items;
 
-  // Changes go to the Hub one at a time, in the order they were made. The Hub keeps your whole list in one
-  // place, so two requests at once (a note saving as you press Move to tomorrow) could overwrite each other.
-  const enqueue = (fn) => {
+  // Everything sent to the Hub goes one at a time, in the order it was made. The Hub keeps your whole list in
+  // one place, so two requests at once (a note saving as you press Move to tomorrow) could overwrite each other.
+  const enqueue = useCallback((fn) => {
     const run = queue.current.then(fn, fn);
     queue.current = run.catch(() => {});
     return run;
-  };
-  const patch = (id, fields) => setItems((prev) => (prev || []).map((x) => (x.id === id ? { ...x, ...fields } : x)));
+  }, []);
+  // A change to the list on this page, shown at once.
+  const edit = (fn) => { edits.current += 1; setItems(fn); };
+  const patch = (id, fields) => edit((prev) => (prev || []).map((x) => (x.id === id ? { ...x, ...fields } : x)));
 
-  const load = useCallback(async () => {
-    setToday(localToday());
+  const load = useCallback(async function run() {
+    const day = localToday();
+    setToday(day);
+    const before = edits.current;
     try {
-      setItems((await api.get('/api/work')).items || []);
+      // Sending today's date lets the Hub create any repeating task that has come due before it answers.
+      const d = await enqueue(() => api.get(`/api/work?today=${day}`));
+      if (edits.current !== before) { run(); return; } // something changed while this was on its way: ask again
+      setItems(d.items || []);
+      setRepeats(d.repeats || []);
       setError('');
     } catch (err) {
       setError(err.message);
       setItems((prev) => prev || []);
     }
-  }, []);
+  }, [enqueue]);
   useEffect(() => { load(); }, [load]);
 
   // Pick up anything added in the Assistant (here or on another device), and a new day.
@@ -89,6 +119,7 @@ export default function TodayTasks() {
 
   const nameOf = (id) => projects.find((p) => p.id === id)?.name || '';
   const parts = useMemo(() => splitToday(items, today), [items, today]);
+  const linked = useMemo(() => linkedIds(items), [items]);
   const tomorrow = tomorrowOf(today);
 
   const offerUndo = (n) => {
@@ -107,7 +138,7 @@ export default function TodayTasks() {
     try {
       await enqueue(() => api.put('/api/work', { id: item.id, ...fields }));
       setError('');
-      offerUndo({ id: item.id, text, fields: undoFields });
+      offerUndo({ id: item.id, text, fields: undoFields, next: fields.status === 'done' ? item.id : '' });
     } catch (err) {
       patch(item.id, original);
       setError(err.message);
@@ -138,26 +169,89 @@ export default function TodayTasks() {
     }
   };
 
-  // ---- Adding a task ----
+  // ---- Adding a task, or a task that repeats ----
+  const rule = repType === 'monthly' ? { type: 'monthly', day: Number(repMonthDay) } : { type: 'weekly', day: Number(repWeekday) };
   const addTask = async (e) => {
     e.preventDefault();
     const text = title.trim();
     if (!text || adding) return;
-    const due = addFor === 'tomorrow' ? tomorrow : today;
     setAdding(true);
     try {
-      const d = await enqueue(() => api.post('/api/work', { kind: 'task', title: text, due }));
-      setItems((prev) => [...(prev || []), d.item]);
+      if (repeatOn) {
+        const d = await enqueue(() => api.post('/api/work/repeats', { title: text, repeat: rule, today }));
+        edits.current += 1;
+        setItems(d.items || []);
+        setRepeats(d.repeats || []);
+        const first = nextOn(rule, today);
+        offerUndo({ text: `Added “${text}”. ${describeRule(rule)}. ${first === today ? 'Today\'s task is already in the list below.' : `The first one will show up on ${shortLabel(first)}.`}` });
+        // The next task starts from a clean form: not repeating, monthly, on today's day.
+        setRepeatOn(false);
+        setRepType('monthly');
+        setRepMonthDay(Number(today.slice(8)));
+        setRepWeekday(new Date(`${today}T12:00:00`).getDay());
+        setShowRepeats(true);
+      } else {
+        const due = addFor === 'tomorrow' ? tomorrow : today;
+        const d = await enqueue(() => api.post('/api/work', { kind: 'task', title: text, due }));
+        edit((prev) => [...(prev || []), d.item]);
+        if (due !== today) offerUndo({ text: `Added “${text}” for tomorrow, ${shortLabel(tomorrow)}.` });
+        else setNote(null);
+      }
+      if (parts.overdue.length + parts.today.length >= MAX_SHOWN) setShowAll(true);
       setTitle('');
       setError('');
-      if (parts.overdue.length + parts.today.length >= MAX_SHOWN) setShowAll(true);
-      if (due !== today) offerUndo({ text: `Added “${text}” for tomorrow, ${shortLabel(tomorrow)}.` });
-      else setNote(null);
       addInput.current?.focus();
     } catch (err) {
       setError(err.message);
     } finally {
       setAdding(false);
+    }
+  };
+
+  const stopRepeat = async (r) => {
+    setConfirmStop('');
+    try {
+      const d = await enqueue(() => api.del('/api/work/repeats', { id: r.id }));
+      setRepeats(d.repeats || []);
+      setError('');
+      offerUndo({ text: `Stopped repeating “${r.title}”. Tasks it already made are still on your list.` });
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // ---- A next step built on a finished task ----
+  const startNext = (id) => {
+    setShowDone(true);
+    setNextFor(id);
+    setNextTitle('');
+    setNextWhen('today');
+    setNextDate('');
+    setNote(null);
+  };
+  const closeNext = () => setNextFor('');
+  useEffect(() => {
+    if (nextFor) document.getElementById(`today-next-${nextFor}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [nextFor]);
+
+  const addNext = async (e, parent) => {
+    e.preventDefault();
+    const text = nextTitle.trim();
+    const dueDay = { today, tomorrow, pick: nextDate, none: '' }[nextWhen];
+    if (!text || nextBusy || (nextWhen === 'pick' && !nextDate)) return;
+    setNextBusy(true);
+    try {
+      const d = await enqueue(() => api.post('/api/work', { kind: 'task', title: text, due: dueDay, parentId: parent.id }));
+      edit((prev) => [...(prev || []), d.item]);
+      closeNext();
+      setError('');
+      if (dueDay === today && parts.overdue.length + parts.today.length >= MAX_SHOWN) setShowAll(true);
+      const when = !dueDay ? 'with no date yet (find it under “tasks have no date”)' : dueDay === today ? 'due today' : `due ${shortLabel(dueDay)}`;
+      offerUndo({ text: `Added the next step “${text}” after “${parent.title}”, ${when}.` });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setNextBusy(false);
     }
   };
 
@@ -208,6 +302,7 @@ export default function TodayTasks() {
       setOpenNotes((o) => ({ ...o, [id]: true }));
     }
   };
+  const toggleChain = (id) => setOpenChain((o) => (o[id] ? without(o, id) : { ...o, [id]: true }));
   // Opening a note puts the cursor after the existing text, ready to add the next update. Only a click on the
   // toggle does this: a note that merely reappears (a task moving between lists) never grabs the cursor.
   useEffect(() => {
@@ -225,6 +320,14 @@ export default function TodayTasks() {
     if (isoOf(when) === today) return `Done today, ${when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
     return `Done ${shortLabel(isoOf(when))}`;
   };
+  const stepLabel = (s) => {
+    if (s.missing) return 'An earlier step that is no longer on your list';
+    if (s.status === 'done') {
+      const when = new Date(s.completedAt);
+      return s.completedAt && !Number.isNaN(when.getTime()) ? `Done ${shortLabel(isoOf(when))}` : 'Done';
+    }
+    return s.due ? `Due ${shortLabel(s.due)}` : 'No date yet';
+  };
 
   const due = [...parts.overdue, ...parts.today];
   const shown = new Set((showAll ? due : due.slice(0, MAX_SHOWN)).map((i) => i.id));
@@ -239,6 +342,9 @@ export default function TodayTasks() {
     const hasNotes = !!(i.notes && i.notes.trim());
     const isOpen = !!openNotes[i.id];
     const text = drafts[i.id] ?? i.notes ?? '';
+    const after = parentTitleOf(items, i);
+    const steps = linked.has(i.id) && openChain[i.id] ? chainOf(items, i.id) : null;
+    const chainSize = linked.has(i.id) ? (chainOf(items, i.id) || []).length : 0;
     return (
       <li key={i.id} className={`today-row${done ? ' done' : ''}`}>
         <input type="checkbox" checked={done} onChange={() => (done ? reopen(i) : markDone(i))} disabled={busyId === i.id} aria-label={`${done ? 'Reopen' : 'Mark done'}: ${i.title}`} />
@@ -250,6 +356,8 @@ export default function TodayTasks() {
             {late && <span className="today-late">Was due {shortLabel(i.due)}</span>}
             {i.kind !== 'task' && <span className="tag planned">{KIND[i.kind]}</span>}
             {nameOf(i.project) && <span>{nameOf(i.project)}</span>}
+            {i.repeatLabel && <span className="tag planned" title="This task comes from a repeating task">Repeats · {i.repeatLabel}</span>}
+            {after && <span className="today-after" title={`Next step after: ${after}`}>After “{after}”</span>}
             <button
               type="button"
               className={`today-notes-toggle${hasNotes ? ' has' : ''}${isOpen ? ' open' : ''}`}
@@ -260,11 +368,47 @@ export default function TodayTasks() {
             >
               {hasNotes ? 'Notes' : 'Add notes'}
             </button>
+            {chainSize > 1 && (
+              <button
+                type="button"
+                className={`today-notes-toggle${openChain[i.id] ? ' open' : ''}`}
+                aria-expanded={!!openChain[i.id]}
+                aria-controls={`today-chain-${i.id}`}
+                aria-label={`${openChain[i.id] ? 'Hide' : 'Show'} the chain of linked tasks for ${i.title}`}
+                onClick={() => toggleChain(i.id)}
+              >
+                Chain ({chainSize})
+              </button>
+            )}
+            {done && (
+              <button
+                type="button"
+                className="today-notes-toggle today-next-toggle"
+                aria-expanded={nextFor === i.id}
+                aria-label={`Add a next step after ${i.title}`}
+                onClick={() => (nextFor === i.id ? closeNext() : startNext(i.id))}
+              >
+                Add next step
+              </button>
+            )}
           </div>
         </div>
         {done ? null : undated
           ? <button type="button" className="btn small today-move" onClick={() => toToday(i)} disabled={busyId === i.id}>Do today</button>
           : <button type="button" className="btn small today-move" onClick={() => toTomorrow(i)} disabled={busyId === i.id}>Move to tomorrow</button>}
+        {steps && (
+          <div className="today-chain" id={`today-chain-${i.id}`}>
+            <ol className="today-chain-list">
+              {steps.map((s) => (
+                <li key={s.id} className={`today-chain-step${s.current ? ' current' : ''}${s.status === 'done' ? ' finished' : ''}`} style={{ marginLeft: Math.min(s.depth, 5) * 14 }}>
+                  <div className="today-chain-title">{s.title}{s.current && <span className="muted"> (this task)</span>}</div>
+                  <div className="tiny muted">{stepLabel(s)}</div>
+                  {s.notes && !s.current && <div className="tiny today-chain-notes">{s.notes}</div>}
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
         {isOpen && (
           <div className="today-notes" id={`today-notes-${i.id}`}>
             <textarea
@@ -282,9 +426,28 @@ export default function TodayTasks() {
             </div>
           </div>
         )}
+        {done && nextFor === i.id && (
+          <form className="today-next" id={`today-next-${i.id}`} onSubmit={(e) => addNext(e, i)}>
+            <div className="tiny muted">Next step after “{i.title}”</div>
+            <input className="input" aria-label="Next step" placeholder="What happens next?" value={nextTitle} maxLength={200} autoFocus onChange={(e) => setNextTitle(e.target.value)} />
+            <div className="today-next-row">
+              <select className="select" aria-label="When is the next step due" value={nextWhen} onChange={(e) => setNextWhen(e.target.value)}>
+                <option value="today">Today</option>
+                <option value="tomorrow">Tomorrow</option>
+                <option value="pick">Pick a date</option>
+                <option value="none">No date yet</option>
+              </select>
+              {nextWhen === 'pick' && <input className="input" type="date" aria-label="Due date" value={nextDate} min={today} onChange={(e) => setNextDate(e.target.value)} />}
+              <button type="submit" className="btn solid small" disabled={!nextTitle.trim() || nextBusy || (nextWhen === 'pick' && !nextDate)}>Add next step</button>
+              <button type="button" className="btn small" onClick={closeNext}>Cancel</button>
+            </div>
+          </form>
+        )}
       </li>
     );
   };
+
+  const firstOne = nextOn(rule, today);
 
   return (
     <section className="card" aria-labelledby="today-h">
@@ -303,23 +466,61 @@ export default function TodayTasks() {
             id="today-add-title"
             ref={addInput}
             className="input"
-            placeholder="Add a task"
+            placeholder={repeatOn ? 'Add a repeating task' : 'Add a task'}
             value={title}
             maxLength={200}
             onChange={(e) => setTitle(e.target.value)}
           />
-          <select className="select" aria-label="Due" value={addFor} onChange={(e) => setAddFor(e.target.value)}>
-            <option value="today">Today</option>
-            <option value="tomorrow">Tomorrow</option>
-          </select>
           <button type="submit" className="btn solid small" disabled={!title.trim() || adding}>Add</button>
+          <div className="today-add-options">
+            <label className="today-repeat-toggle">
+              <input type="checkbox" checked={repeatOn} onChange={(e) => setRepeatOn(e.target.checked)} />
+              <span>Repeats</span>
+            </label>
+            {!repeatOn && (
+              <select className="select" aria-label="Due" value={addFor} onChange={(e) => setAddFor(e.target.value)}>
+                <option value="today">Today</option>
+                <option value="tomorrow">Tomorrow</option>
+              </select>
+            )}
+            {repeatOn && (
+              <>
+                <select className="select" aria-label="How often" value={repType} onChange={(e) => setRepType(e.target.value)}>
+                  <option value="monthly">Every month</option>
+                  <option value="weekly">Every week</option>
+                </select>
+                {repType === 'monthly' ? (
+                  <label className="today-repeat-day">
+                    <span>on day</span>
+                    <select className="select" aria-label="Day of the month" value={repMonthDay} onChange={(e) => setRepMonthDay(Number(e.target.value))}>
+                      {DAYS_OF_MONTH.map((d) => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                  </label>
+                ) : (
+                  <label className="today-repeat-day">
+                    <span>on</span>
+                    <select className="select" aria-label="Day of the week" value={repWeekday} onChange={(e) => setRepWeekday(Number(e.target.value))}>
+                      {WEEKDAYS.map((name, d) => <option key={name} value={d}>{name}</option>)}
+                    </select>
+                  </label>
+                )}
+                <span className="tiny muted today-hint">
+                  {repType === 'monthly' && repMonthDay >= 29 ? `${ordinal(repMonthDay)} of the month, or the last day of a shorter month. ` : ''}
+                  {firstOne === today ? 'First one: today.' : `First one: ${shortLabel(firstOne)}.`}
+                </span>
+              </>
+            )}
+          </div>
         </form>
       )}
 
       {note && (
         <div className="today-note" role="status">
           <span>{note.text}</span>
-          {note.fields && <button type="button" className="today-undo" onClick={undo}>Undo</button>}
+          <span className="today-note-actions">
+            {note.next && <button type="button" className="today-undo" onClick={() => startNext(note.next)}>Add next step</button>}
+            {note.fields && <button type="button" className="today-undo" onClick={undo}>Undo</button>}
+          </span>
         </div>
       )}
       {error && <div className="notice error" role="alert" style={{ marginBottom: 12 }}>{error} <button type="button" className="today-undo" onClick={load}>Try again</button></div>}
@@ -370,6 +571,39 @@ export default function TodayTasks() {
                     </div>
                   )}
                 </>
+              )}
+            </div>
+          )}
+
+          {repeats.length > 0 && (
+            <div className="today-quiet">
+              <button type="button" className="today-toggle" aria-expanded={showRepeats} onClick={() => setShowRepeats((v) => !v)}>
+                {repeats.length === 1 ? '1 repeating task' : `${repeats.length} repeating tasks`}{showRepeats ? ' (hide)' : ''}
+              </button>
+              {showRepeats && (
+                <ul className="today-list today-repeats" style={{ marginTop: 6 }}>
+                  {repeats.map((r) => (
+                    <li key={r.id} className="today-repeat-row">
+                      <div>
+                        <div className="today-title">{r.title}</div>
+                        <div className="tiny muted today-meta">
+                          <span>{describeRule(r.rule)}</span>
+                          <span>Next: {shortLabel(nextOn(r.rule, tomorrow))}</span>
+                          {nameOf(r.project) && <span>{nameOf(r.project)}</span>}
+                        </div>
+                      </div>
+                      {confirmStop === r.id ? (
+                        <span className="today-confirm">
+                          <span className="tiny">Stop repeating?</span>
+                          <button type="button" className="btn small danger" onClick={() => stopRepeat(r)}>Stop repeating</button>
+                          <button type="button" className="btn small" onClick={() => setConfirmStop('')}>Keep it</button>
+                        </span>
+                      ) : (
+                        <button type="button" className="btn small" onClick={() => setConfirmStop(r.id)} aria-label={`Stop repeating ${r.title}`}>Stop repeating</button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           )}

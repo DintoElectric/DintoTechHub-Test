@@ -47,3 +47,67 @@ export function splitDone(items, today, days = RECENT_DAYS) {
     })
     .sort((a, b) => String(b.completedAt).localeCompare(String(a.completedAt)));
 }
+
+// ---- Chains: a task that was built as the next step after an earlier one ----
+
+const byCreated = (a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+
+// A task is "linked" when it follows another task or another task follows it.
+export function linkedIds(items) {
+  const list = (items || []).filter(Boolean);
+  const out = new Set();
+  for (const i of list) {
+    if (i.parentId) { out.add(i.id); out.add(i.parentId); }
+  }
+  return new Set(list.filter((i) => out.has(i.id)).map((i) => i.id));
+}
+
+// The title of the task this one follows, from the task itself if it is still there, otherwise from the
+// title saved when the link was made.
+export function parentTitleOf(items, item) {
+  if (!item || !item.parentId) return '';
+  const parent = (items || []).find((i) => i && i.id === item.parentId);
+  return (parent && parent.title) || item.parentTitle || '';
+}
+
+// Every step of the chain this task belongs to, first step first, each with how far in it sits (depth) and
+// whether it is the task asked about. If the first step is gone (deleted, or finished too long ago to be
+// kept) a placeholder with the saved title stands in for it. Returns null for a task that is not in a chain.
+export function chainOf(items, id) {
+  const list = (items || []).filter(Boolean);
+  const byId = new Map(list.map((i) => [i.id, i]));
+  const me = byId.get(id);
+  if (!me) return null;
+
+  const kids = new Map();
+  for (const i of list) {
+    if (i.parentId && byId.has(i.parentId)) {
+      if (!kids.has(i.parentId)) kids.set(i.parentId, []);
+      kids.get(i.parentId).push(i);
+    }
+  }
+
+  let root = me;
+  const seen = new Set([me.id]);
+  while (root.parentId && byId.has(root.parentId) && !seen.has(root.parentId)) {
+    root = byId.get(root.parentId);
+    seen.add(root.id);
+  }
+
+  const steps = [];
+  const gone = root.parentId && !byId.has(root.parentId);
+  if (gone) steps.push({ id: `gone-${root.id}`, title: root.parentTitle || 'An earlier task', missing: true, depth: 0, current: false });
+  const base = gone ? 1 : 0;
+  const visited = new Set();
+  const walk = (node, depth) => {
+    if (visited.has(node.id)) return;
+    visited.add(node.id);
+    steps.push({
+      id: node.id, title: node.title, status: node.status, due: node.due || '', time: node.time || '',
+      completedAt: node.completedAt || '', notes: node.notes || '', depth: depth + base, current: node.id === id, missing: false,
+    });
+    (kids.get(node.id) || []).sort(byCreated).forEach((k) => walk(k, depth + 1));
+  };
+  walk(root, 0);
+  return steps.length > 1 ? steps : null;
+}

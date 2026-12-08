@@ -2,6 +2,8 @@ import { DEFAULT_GENERAL, DEFAULT_PROFILE_GUIDES } from '../../../shared/assista
 import { mayOpen } from './modules-store.js';
 import { DEFAULT_PROJECTS, buildModules, normalizeModule } from '../../../shared/catalog.js';
 import { addItem, changeItem, formatTime, loadWork, removeItem } from './work.js';
+import { addRepeat, materialize, plausibleToday } from './repeats.js';
+import { describeRule, nextOn, occursOn } from '../../../shared/repeats.js';
 
 // Everything the chat function needs that is not the HTTP plumbing: settings, the
 // instructions given to the model, the tools it may call, and per-person chat storage.
@@ -95,6 +97,8 @@ export async function buildSystemPrompt({ store, session, config, today }) {
     '',
     'How to work:',
     '- To keep track of anything the person wants remembered, call add_item. Use kind "appointment" for something with a set date (it also goes on their calendar), "followup" for something they are waiting on someone else for, and "task" for everything else.',
+    '- For something that comes back on the same day every month ("the 10th of every month") or the same weekday every week ("every Monday"), call add_item with repeat and no due_date. Only tasks can repeat. The Today box on Home shows a repeating task on each day it applies, as its own task for that day.',
+    '- When the person finishes a task and has a next step ("now I need to send the cut sheets to Suffolk"), call list_items with status "all" to find the earlier task\'s id, then call add_item with follows set to that id. The new task is linked to the earlier one and starts in the same project. Do not set up later steps ahead of time unless they ask.',
     '- Before changing or deleting an item, call list_items to get its id.',
     '- When asked what is due, coming up or overdue, call list_items first. The list may have changed since earlier in the chat.',
     '- Say something was saved, changed or deleted only after the tool call succeeded. If a tool returns an error, tell the person plainly and fix it or ask.',
@@ -135,6 +139,16 @@ export const TOOLS = [
         time: { type: 'string', description: 'Optional, like 14:30 or 2:30 PM.' },
         project: { type: 'string', description: 'Project id, name or job number, if it belongs to one.' },
         notes: { type: 'string' },
+        repeat: {
+          type: 'object',
+          description: 'Makes a task that comes back on a schedule. Leave due_date out when using this. Only for kind "task".',
+          properties: {
+            frequency: { type: 'string', enum: ['monthly', 'weekly'] },
+            day: { type: 'string', description: 'For monthly, the day of the month, 1 to 31 (a short month uses its last day). For weekly, the day name, like "monday".' },
+          },
+          required: ['frequency', 'day'],
+        },
+        follows: { type: 'string', description: 'The id of an earlier task this one is the next step after (from list_items). It is linked to that task and starts in the same project.' },
       },
       required: ['kind', 'title'],
     },
@@ -176,6 +190,8 @@ function describe(item, projects) {
   if (item.time) out.time = formatTime(item.time);
   if (item.project) out.project = projectName(projects, item.project) || item.project;
   if (item.notes) out.notes = item.notes;
+  if (item.parentId) out.follows = item.parentId;
+  if (item.repeatLabel) out.repeating = item.repeatLabel;
   return out;
 }
 
@@ -191,7 +207,10 @@ export async function runTool(name, input, ctx) {
   const x = input && typeof input === 'object' ? input : {};
   const fail = (message) => ({ content: JSON.stringify({ error: message }), isError: true, label: '', changed: false });
 
+  const today = plausibleToday(ctx.today) ? ctx.today : newYorkToday();
+
   if (name === 'list_items') {
+    await materialize(store, username, today); // repeating tasks that have come due are on the list before it is read
     let items = await loadWork(store, username);
     const status = x.status || 'open';
     if (status !== 'all') items = items.filter((i) => i.status === status);
@@ -209,13 +228,33 @@ export async function runTool(name, input, ctx) {
     return { content: cap({ count: items.length, items: shown }), isError: false, label: 'Checked your list', changed: false };
   }
 
+  if (name === 'add_item' && x.repeat) {
+    if (x.kind !== 'task') return fail('Only a task can repeat. Use kind "task".');
+    if (x.due_date) return fail('A repeating task is dated by its repeat. Leave due_date out.');
+    if (x.follows) return fail('A repeating task cannot also follow another task.');
+    const { repeat, error } = await addRepeat(store, username, {
+      title: x.title, project: x.project ?? '', createdBy: 'assistant',
+      repeat: { type: x.repeat.frequency ?? x.repeat.type, day: x.repeat.day },
+    }, projects, today);
+    if (error) return fail(error);
+    await materialize(store, username, today);
+    const words = describeRule(repeat.rule);
+    const first = nextOn(repeat.rule, today);
+    return {
+      content: cap({ saved: { title: repeat.title, repeating: words, first_task_on: first, on_the_list_today: occursOn(repeat.rule, today) } }),
+      isError: false, label: `Added repeating task: ${repeat.title} · ${words}`, changed: true,
+    };
+  }
+
   if (name === 'add_item') {
     const { item, error } = await addItem(store, username, {
       kind: x.kind, title: x.title, due: x.due_date ?? '', time: x.time ?? '', project: x.project ?? '', notes: x.notes ?? '', createdBy: 'assistant',
+      parentId: x.follows,
     }, projects);
     if (error) return fail(error);
     const when = item.due ? ` · ${item.due}${item.time ? ` ${formatTime(item.time)}` : ''}` : '';
-    return { content: cap({ saved: describe(item, projects) }), isError: false, label: `Added ${item.kind}: ${item.title}${when}`, changed: true };
+    const label = item.parentId ? `Added next step: ${item.title}${when}` : `Added ${item.kind}: ${item.title}${when}`;
+    return { content: cap({ saved: describe(item, projects) }), isError: false, label, changed: true };
   }
 
   if (name === 'update_item') {

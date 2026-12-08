@@ -20,10 +20,16 @@
 .today-row.done .today-title { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
 .today-quiet + .today-quiet { margin-top: 12px; }
 
-/* Adding a task */
-.today-add { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin-bottom: 14px; }
-.today-add .select { width: auto; min-width: 112px; }
+/* Adding a task, or a task that repeats */
+.today-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 14px; }
 .today-add .btn { min-height: 44px; }
+.today-add-options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.today-add-options .select { width: auto; min-width: 112px; min-height: 40px; }
+.today-repeat-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.today-repeat-toggle input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.today-repeat-day { display: inline-flex; align-items: center; gap: 8px; }
+.today-repeat-day .select { min-width: 72px; }
+.today-hint { flex: 1 1 100%; }
 
 /* Notes attached to a task: a small toggle by the title, a text box that opens under the row */
 .today-notes-toggle { background: none; border: 0; padding: 0; min-height: 28px; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; display: inline-flex; align-items: center; gap: 6px; }
@@ -34,10 +40,27 @@
 .today-notes { grid-column: 2 / -1; margin-top: 2px; }
 .today-notes .textarea { min-height: 96px; width: 100%; }
 .today-notes-foot { display: flex; justify-content: space-between; gap: 8px; min-height: 18px; margin-top: 4px; }
+/* Repeating tasks list */
+.today-repeats .today-repeat-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--border); }
+.today-repeats .today-repeat-row:first-child { border-top: 0; }
+.today-confirm { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.today-note-actions { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+
+/* Chains: a next step built on an earlier task */
+.today-after { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-chain, .today-next { grid-column: 2 / -1; margin-top: 2px; }
+.today-chain-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.today-chain-step { border-left: 2px solid var(--border); padding: 2px 0 8px 12px; }
+.today-chain-step.finished { border-left-color: var(--accent); }
+.today-chain-step.current { border-left-width: 4px; padding-left: 10px; }
+.today-chain-title { overflow-wrap: anywhere; font-weight: 500; }
+.today-chain-step.finished .today-chain-title { color: var(--muted); }
+.today-chain-notes { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; background: var(--surface-2); border-radius: var(--radius); padding: 6px 10px; }
+.today-next { display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+.today-next-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.today-next-row .select, .today-next-row .input { width: auto; min-width: 140px; min-height: 40px; }
+
 @media (max-width: 520px) {
   .today-row { grid-template-columns: auto minmax(0, 1fr); }
   .today-move { grid-column: 2; justify-self: start; }
-  .today-add { grid-template-columns: minmax(0, 1fr) auto; }
-  .today-add .input { grid-column: 1 / -1; }
-  .today-add .select { min-width: 0; }
 }
