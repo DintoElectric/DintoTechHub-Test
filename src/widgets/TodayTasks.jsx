@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
 import { Loading } from '../shell/parts.jsx';
-import { localToday, splitToday, tomorrowOf } from './todayLogic.js';
+import { isoOf, localToday, splitDone, splitToday, tomorrowOf } from './todayLogic.js';
 import './today.css';
 
 const dayLabel = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
@@ -15,17 +15,16 @@ const clock = (t) => {
 };
 const KIND = { followup: 'Follow-up', appointment: 'Appointment' };
 const MAX_SHOWN = 8;
+const MAX_DONE = 8;
 const MAX_NOTE = 2000;   // the same limit the Hub enforces on saving
 const NOTE_PAUSE = 1200; // a note saves this long after you stop typing, and when you click away
 
 const without = (obj, key) => { const { [key]: _gone, ...rest } = obj; return rest; };
-// Opening a note puts the cursor after the existing text, ready to add the next update.
-// (Defined out here so its identity is stable and it only runs when the box appears.)
-const focusAtEnd = (el) => { if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } };
 
 // What you need to do today: the open tasks, follow-ups and appointments from your own list (the one the
 // Assistant keeps) that are due today or already late. Each one can be ticked off or moved to tomorrow,
-// and each can carry a note (status updates, contact details, anything worth keeping with the task).
+// and each can carry a note (status updates, contact details, anything worth keeping with the task). Tasks
+// finished in the last week stay listed underneath, so their notes can still be read and added to.
 export default function TodayTasks() {
   const { projects } = useData();
   const [items, setItems] = useState(null); // null while the first load is running
@@ -35,6 +34,8 @@ export default function TodayTasks() {
   const [note, setNote] = useState(null);   // { text, id?, fields? }: a message, with Undo when fields are given
   const [showAll, setShowAll] = useState(false);
   const [showUndated, setShowUndated] = useState(false);
+  const [showDone, setShowDone] = useState(false);
+  const [showAllDone, setShowAllDone] = useState(false);
   const [title, setTitle] = useState('');
   const [addFor, setAddFor] = useState('today');
   const [adding, setAdding] = useState(false);
@@ -45,6 +46,7 @@ export default function TodayTasks() {
   const addInput = useRef(null);
   const itemsRef = useRef(items);
   const noteTimers = useRef({});
+  const justOpened = useRef('');                  // the task whose notes were just opened, to put the cursor there
   const pending = useRef({});                     // id -> typed text that has not been sent yet
   const queue = useRef(Promise.resolve());
   itemsRef.current = items;
@@ -96,11 +98,12 @@ export default function TodayTasks() {
   };
 
   // The row changes at once; if the Hub says no, it goes back and the reason is shown.
-  const change = async (item, fields, undoFields, text) => {
+  const change = async (item, fields, undoFields, text, local = {}) => {
+    const shownNow = { ...fields, ...local };
     const original = {};
-    Object.keys(fields).forEach((k) => { original[k] = item[k]; });
+    Object.keys(shownNow).forEach((k) => { original[k] = item[k]; });
     setBusyId(item.id);
-    patch(item.id, fields);
+    patch(item.id, shownNow);
     try {
       await enqueue(() => api.put('/api/work', { id: item.id, ...fields }));
       setError('');
@@ -112,7 +115,11 @@ export default function TodayTasks() {
       setBusyId('');
     }
   };
-  const markDone = (i) => change(i, { status: 'done' }, { status: 'open' }, `Marked done: “${i.title}”.`);
+  const markDone = (i) => {
+    setShowDone(true); // so the finished task can be seen landing in the list below, notes and all
+    return change(i, { status: 'done' }, { status: 'open' }, `Marked done: “${i.title}”.`, { completedAt: new Date().toISOString() });
+  };
+  const reopen = (i) => change(i, { status: 'open' }, { status: 'done' }, `Reopened “${i.title}”.`, { completedAt: undefined });
   const toTomorrow = (i) => change(i, { due: tomorrow }, { due: i.due }, `Moved “${i.title}” to tomorrow, ${shortLabel(tomorrow)}.`);
   const toToday = (i) => change(i, { due: today }, { due: '' }, `Set “${i.title}” for today.`);
 
@@ -121,7 +128,7 @@ export default function TodayTasks() {
     const n = note;
     clearTimeout(timer.current);
     setNote(null);
-    patch(n.id, n.fields);
+    patch(n.id, { ...n.fields, ...(n.fields.status === 'open' ? { completedAt: undefined } : {}), ...(n.fields.status === 'done' ? { completedAt: new Date().toISOString() } : {}) });
     try {
       await enqueue(() => api.put('/api/work', { id: n.id, ...n.fields }));
       setError('');
@@ -197,8 +204,26 @@ export default function TodayTasks() {
       setDrafts((d) => without(d, id));
       setSaved((s) => without(s, id));
     } else {
+      justOpened.current = id;
       setOpenNotes((o) => ({ ...o, [id]: true }));
     }
+  };
+  // Opening a note puts the cursor after the existing text, ready to add the next update. Only a click on the
+  // toggle does this: a note that merely reappears (a task moving between lists) never grabs the cursor.
+  useEffect(() => {
+    const id = justOpened.current;
+    if (!id) return;
+    justOpened.current = '';
+    const el = document.querySelector(`#today-notes-${id} textarea`);
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  }, [openNotes]);
+
+  const doneRecent = useMemo(() => splitDone(items, today), [items, today]);
+  const doneShown = showAllDone ? doneRecent : doneRecent.slice(0, MAX_DONE);
+  const doneLabel = (i) => {
+    const when = new Date(i.completedAt);
+    if (isoOf(when) === today) return `Done today, ${when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+    return `Done ${shortLabel(isoOf(when))}`;
   };
 
   const due = [...parts.overdue, ...parts.today];
@@ -210,17 +235,18 @@ export default function TodayTasks() {
 
   const statusText = { saving: 'Saving…', saved: 'Saved', error: 'Not saved. Your text is still here.' };
 
-  const row = (i, { late = false, undated = false } = {}) => {
+  const row = (i, { late = false, undated = false, done = false } = {}) => {
     const hasNotes = !!(i.notes && i.notes.trim());
     const isOpen = !!openNotes[i.id];
     const text = drafts[i.id] ?? i.notes ?? '';
     return (
-      <li key={i.id} className="today-row">
-        <input type="checkbox" checked={false} onChange={() => markDone(i)} disabled={busyId === i.id} aria-label={`Mark done: ${i.title}`} />
+      <li key={i.id} className={`today-row${done ? ' done' : ''}`}>
+        <input type="checkbox" checked={done} onChange={() => (done ? reopen(i) : markDone(i))} disabled={busyId === i.id} aria-label={`${done ? 'Reopen' : 'Mark done'}: ${i.title}`} />
         <div>
           <div className="today-title">{i.title}</div>
           <div className="tiny muted today-meta">
-            {i.time && <span>{clock(i.time)}</span>}
+            {done && i.completedAt && <span>{doneLabel(i)}</span>}
+            {!done && i.time && <span>{clock(i.time)}</span>}
             {late && <span className="today-late">Was due {shortLabel(i.due)}</span>}
             {i.kind !== 'task' && <span className="tag planned">{KIND[i.kind]}</span>}
             {nameOf(i.project) && <span>{nameOf(i.project)}</span>}
@@ -236,7 +262,7 @@ export default function TodayTasks() {
             </button>
           </div>
         </div>
-        {undated
+        {done ? null : undated
           ? <button type="button" className="btn small today-move" onClick={() => toToday(i)} disabled={busyId === i.id}>Do today</button>
           : <button type="button" className="btn small today-move" onClick={() => toTomorrow(i)} disabled={busyId === i.id}>Move to tomorrow</button>}
         {isOpen && (
@@ -247,7 +273,6 @@ export default function TodayTasks() {
               placeholder="Status updates, contacts, anything to keep with this task"
               maxLength={MAX_NOTE}
               value={text}
-              ref={focusAtEnd}
               onChange={(e) => typeNote(i.id, e.target.value)}
               onBlur={(e) => saveNotes(i.id, e.target.value, true)}
             />
@@ -327,6 +352,24 @@ export default function TodayTasks() {
               </button>
               {showUndated && (
                 <ul className="today-list" style={{ marginTop: 6 }}>{parts.undated.map((i) => row(i, { undated: true }))}</ul>
+              )}
+            </div>
+          )}
+
+          {doneRecent.length > 0 && (
+            <div className="today-quiet">
+              <button type="button" className="today-toggle" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>
+                {`${doneRecent.length} done recently`}{showDone ? ' (hide)' : ''}
+              </button>
+              {showDone && (
+                <>
+                  <ul className="today-list" style={{ marginTop: 6 }}>{doneShown.map((i) => row(i, { done: true }))}</ul>
+                  {doneRecent.length > MAX_DONE && (
+                    <div className="today-more">
+                      <button type="button" className="btn small" onClick={() => setShowAllDone((v) => !v)}>{showAllDone ? 'Show fewer' : `Show all ${doneRecent.length}`}</button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}

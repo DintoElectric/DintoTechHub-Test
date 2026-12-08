@@ -15,6 +15,11 @@
 .today-more { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .today-quiet { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
 .today-toggle { background: none; border: 0; padding: 0; min-height: 32px; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+/* Finished tasks stay listed, with their notes */
+.today-row.done { grid-template-columns: auto minmax(0, 1fr); }
+.today-row.done .today-title { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.today-quiet + .today-quiet { margin-top: 12px; }
+
 /* Adding a task */
 .today-add { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin-bottom: 14px; }
 .today-add .select { width: auto; min-width: 112px; }

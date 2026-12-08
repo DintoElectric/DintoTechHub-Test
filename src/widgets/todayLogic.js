@@ -33,3 +33,17 @@ export function splitToday(items, today) {
       .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))),
   };
 }
+
+// Finished items from the last few days (today counts as the first), newest first, so their notes can still be
+// opened. The day is the person's own local day, taken from the moment the item was ticked off.
+export const RECENT_DAYS = 7;
+export function splitDone(items, today, days = RECENT_DAYS) {
+  const oldest = addDays(today, -(days - 1));
+  return (items || [])
+    .filter((i) => {
+      if (!i || i.status !== 'done' || !i.completedAt) return false;
+      const when = new Date(i.completedAt);
+      return !Number.isNaN(when.getTime()) && isoOf(when) >= oldest;
+    })
+    .sort((a, b) => String(b.completedAt).localeCompare(String(a.completedAt)));
+}

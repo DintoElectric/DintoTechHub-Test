@@ -10,7 +10,7 @@ import { BlobsServer } from '@netlify/blobs/server';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const mod = (f) => import(pathToFileURL(path.join(root, f)).href);
-const { addDays, tomorrowOf, localToday, splitToday } = await mod('src/widgets/todayLogic.js');
+const { addDays, tomorrowOf, localToday, splitToday, splitDone, RECENT_DAYS } = await mod('src/widgets/todayLogic.js');
 
 // Everything the tests need is set up before the first test, so nothing is still loading when they start.
 
@@ -242,4 +242,65 @@ test('one at a time, in order: a note followed by a move keeps both changes', as
   const back = (await call(SAM, 'GET')).data.items.find((i) => i.id === id);
   assert.equal(back.notes, 'second');
   assert.equal(back.due, '2026-12-09');
+});
+
+// ---- Finished tasks stay reachable ----
+
+const at = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min).toISOString(); // a local moment, as the Hub stores it
+
+test('recently finished tasks are listed newest first, and only the last week counts', () => {
+  const T = '2026-12-08';
+  const done = (id, completedAt, extra = {}) => ({ id, title: id, status: 'done', completedAt, ...extra });
+  const items = [
+    done('this-morning', at(2026, 12, 8, 9, 15)),
+    done('last-night', at(2026, 12, 7, 23, 50)),
+    done('six-days-ago', at(2026, 12, 2, 8, 0)),   // still inside the week (today is day one)
+    done('seven-days-ago', at(2026, 12, 1, 17, 0)), // just outside it
+    done('long-ago', at(2026, 10, 1)),
+    done('no-timestamp', undefined),
+    { id: 'still-open', title: 'still-open', status: 'open', completedAt: at(2026, 12, 8, 10) },
+  ];
+  assert.equal(RECENT_DAYS, 7);
+  assert.deepEqual(splitDone(items, T).map((i) => i.id), ['this-morning', 'last-night', 'six-days-ago']);
+});
+
+test('the day a task was finished is the local day, even close to midnight', () => {
+  const justAfterMidnight = { id: 'a', status: 'done', completedAt: at(2026, 12, 9, 0, 5) };
+  const justBeforeMidnight = { id: 'b', status: 'done', completedAt: at(2026, 12, 1, 23, 55) };
+  // Dec 1 at 11:55 PM is the 8th day back from Dec 8, so it is out; Dec 2 at 12:05 AM is the 7th, so it is in.
+  assert.deepEqual(splitDone([justBeforeMidnight], '2026-12-08'), []);
+  assert.deepEqual(splitDone([{ id: 'c', status: 'done', completedAt: at(2026, 12, 2, 0, 5) }], '2026-12-08').map((i) => i.id), ['c']);
+  assert.equal(splitDone([justAfterMidnight], '2026-12-09').length, 1);
+});
+
+test('odd input to the finished list does not break it', () => {
+  assert.deepEqual(splitDone(null, '2026-12-08'), []);
+  assert.deepEqual(splitDone([null, undefined, {}, { status: 'done', completedAt: 'not a date' }], '2026-12-08'), []);
+});
+
+test('a note can be added to a finished task, and the task stays finished with its finish time', async () => {
+  const { data } = await call(SAM, 'POST', { kind: 'task', title: 'Wrap up submittal', due: '2026-12-08' });
+  const id = data.item.id;
+  const finished = (await call(SAM, 'PUT', { id, status: 'done' })).data.item;
+  assert.equal(finished.status, 'done');
+  assert.ok(finished.completedAt);
+  const noted = await call(SAM, 'PUT', { id, notes: 'Sent to Gilbane 11:40, they confirmed receipt.' });
+  assert.equal(noted.status, 200);
+  const back = (await call(SAM, 'GET')).data.items.find((i) => i.id === id);
+  assert.equal(back.status, 'done');
+  assert.equal(back.completedAt, finished.completedAt, 'the finish time is not reset by a note');
+  assert.equal(back.notes, 'Sent to Gilbane 11:40, they confirmed receipt.');
+  assert.equal(splitDone((await call(SAM, 'GET')).data.items, localToday()).some((i) => i.id === id), true);
+});
+
+test('reopening a finished task keeps its note and takes it off the finished list', async () => {
+  const { data } = await call(SAM, 'POST', { kind: 'task', title: 'Reopen me', due: '2026-12-08', notes: 'first pass done' });
+  const id = data.item.id;
+  await call(SAM, 'PUT', { id, status: 'done' });
+  await call(SAM, 'PUT', { id, notes: 'first pass done, second needed' });
+  const reopened = (await call(SAM, 'PUT', { id, status: 'open' })).data.item;
+  assert.equal(reopened.status, 'open');
+  assert.equal(reopened.completedAt, undefined);
+  assert.equal(reopened.notes, 'first pass done, second needed');
+  assert.equal(splitDone((await call(SAM, 'GET')).data.items, localToday()).some((i) => i.id === id), false);
 });
