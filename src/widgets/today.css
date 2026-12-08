@@ -1,0 +1,21 @@
+/* The Today box on Home. */
+.today-list { list-style: none; margin: 0; padding: 0; }
+.today-group + .today-group { margin-top: 16px; }
+.today-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 0 0 2px; }
+.today-label.late { color: var(--danger); }
+.today-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.today-group > .today-list > .today-row:first-child { border-top: 0; }
+.today-row input[type="checkbox"] { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
+.today-title { overflow-wrap: anywhere; font-weight: 500; }
+.today-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin-top: 2px; }
+.today-late { color: var(--danger); }
+.today-move { white-space: nowrap; }
+.today-note { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
+.today-undo { background: none; border: 0; padding: 0 6px; min-height: 32px; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.today-more { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.today-quiet { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.today-toggle { background: none; border: 0; padding: 0; min-height: 32px; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+@media (max-width: 520px) {
+  .today-row { grid-template-columns: auto minmax(0, 1fr); }
+  .today-move { grid-column: 2; justify-self: start; }
+}

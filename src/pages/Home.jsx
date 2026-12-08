@@ -8,6 +8,7 @@ import { Glyph, Loading, ModuleLink, Tag, ToolTile, isOpenable } from '../shell/
 import Weather from '../widgets/Weather.jsx';
 import CalendarWidget from '../widgets/CalendarWidget.jsx';
 import Notes from '../widgets/Notes.jsx';
+import TodayTasks from '../widgets/TodayTasks.jsx';
 
 const PREFERRED = ['drawings', 'as-built-viewer', 'delivery', 'manpower', 'tally', 'procore'];
 const MAX_PINS = 6;
@@ -124,6 +125,7 @@ function MemberHome() {
             </div>
             {loading ? <Loading /> : <ProjectRows projects={active} />}
           </section>
+          <TodayTasks />
         </div>
         <aside className="home-rail" aria-label="Widgets">
           <Weather />
