@@ -20,6 +20,11 @@ const SOURCE_RE = /^[a-z0-9][a-z0-9-]{1,29}$/;
 
 const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
 
+// People are held as "jdinto" in one app and "jdinto@company.com" in another. The part before the @ is the same, so
+// when there is no exact match, the person is the one account whose part before the @ matches. If two accounts
+// match that way it is not guessed: the chat is refused with a message saying so.
+const beforeAt = (s) => String(s || '').trim().toLowerCase().split('@')[0];
+
 export default async (req) => {
   if (req.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, { status: 405 });
   const key = process.env.CHAT_IMPORT_KEY;
@@ -34,12 +39,22 @@ export default async (req) => {
   const username = String(body.username || '').trim();
   let owner = '';
   let role = '';
+  let ambiguous = false;
   if (username && isRootAdmin(username)) { owner = process.env.ADMIN_USERNAME; role = 'admin'; }
   else {
-    const u = findUser(await loadUsers(store), username);
+    const users = await loadUsers(store);
+    const u = findUser(users, username);
     if (u) { owner = u.username; role = u.role; }
+    else if (username) {
+      const want = beforeAt(username);
+      const root = process.env.ADMIN_USERNAME;
+      const near = users.filter((x) => beforeAt(x.username) === want).map((x) => ({ username: x.username, role: x.role }));
+      if (root && beforeAt(root) === want) near.push({ username: root, role: 'admin' });
+      if (want && near.length === 1) { owner = near[0].username; role = near[0].role; }
+      else if (near.length > 1) ambiguous = true;
+    }
   }
-  if (!owner) return jsonResponse({ error: 'Unknown username' }, { status: 404 });
+  if (!owner) return jsonResponse({ error: ambiguous ? 'Unknown username (more than one Hub account matches it)' : 'Unknown username' }, { status: 404 });
   if (role === 'viewer') return jsonResponse({ error: 'Viewer accounts do not use the assistant' }, { status: 403 });
 
   const source = String(body.source || '').trim().toLowerCase();

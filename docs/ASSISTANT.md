@@ -97,7 +97,7 @@ if (session) {
 ```
 
 Sending the same `source` and `externalId` again replaces that chat, so the app can re-send it as the conversation grows.
-Limits: 200 messages per chat, 8,000 characters per message. Viewer accounts and unknown usernames are refused.
+Limits: 200 messages per chat, 8,000 characters per message. Viewer accounts and unknown usernames are refused. `username` is matched exactly first (ignoring capitals). If there is no exact match, the one Hub account whose name before the `@` is the same is used, so `jdinto@company.com` finds `jdinto` and the other way round. If more than one account would match, nothing is guessed and the chat is refused.
 `HUB_ORIGIN` is the Hub's address, for example `https://hub.dintoelectric.com`.
 
 ## Where the code is
