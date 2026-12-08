@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
 import { Loading } from '../shell/parts.jsx';
+import { titleCase } from '../hooks.js';
 import { WEEKDAYS, describeRule, nextOn, ordinal } from '../../shared/repeats.js';
 import { chainOf, isoOf, linkedIds, localToday, parentTitleOf, splitDone, splitToday, tomorrowOf } from './todayLogic.js';
 import './today.css';
@@ -28,6 +29,10 @@ const without = (obj, key) => { const { [key]: _gone, ...rest } = obj; return re
 // and each can carry a note (status updates, contact details, anything worth keeping with the task). Tasks
 // finished in the last week stay listed underneath, so their notes can still be read and added to.
 //
+// Tasks can also be given to other people. A task you give goes on their list (they see it, marked "From you", the next
+// time they open the Hub) and you follow it under "assigned to others": still open, late, or done, with the notes they
+// wrote. A task on your own list can be given to someone else, or sent back to whoever gave it to you.
+//
 // Two more things live here:
 //  - A task can repeat: on a day of the month ("the 10th") or a day of the week ("Monday"). The Hub makes a
 //    fresh task for each day it applies, so it shows up in this box on that day.
@@ -37,6 +42,8 @@ export default function TodayTasks() {
   const { projects } = useData();
   const [items, setItems] = useState(null); // null while the first load is running
   const [repeats, setRepeats] = useState([]);
+  const [people, setPeople] = useState([]);       // everyone else a task can be given to: { username, profile }
+  const [assigned, setAssigned] = useState([]);   // the tasks this person gave to others, with their live status
   const [today, setToday] = useState(localToday);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
@@ -46,6 +53,12 @@ export default function TodayTasks() {
   const [showDone, setShowDone] = useState(false);
   const [showAllDone, setShowAllDone] = useState(false);
   const [showRepeats, setShowRepeats] = useState(false);
+  const [showAssigned, setShowAssigned] = useState(false);
+  const [openAssignedNotes, setOpenAssignedNotes] = useState({});
+  const [assignTo, setAssignTo] = useState('');   // '' keeps a new task on your own list
+  const [handFor, setHandFor] = useState('');     // the task being given to someone else
+  const [handTo, setHandTo] = useState('');
+  const [handBusy, setHandBusy] = useState(false);
   const [confirmStop, setConfirmStop] = useState('');
   const [title, setTitle] = useState('');
   const [addFor, setAddFor] = useState('today');
@@ -98,7 +111,13 @@ export default function TodayTasks() {
     } catch (err) {
       setError(err.message);
       setItems((prev) => prev || []);
+      return;
     }
+    try {
+      const a = await enqueue(() => api.get('/api/work/assign'));
+      setPeople(a.people || []);
+      setAssigned(a.assigned || []);
+    } catch { /* the rest of the box works without it */ }
   }, [enqueue]);
   useEffect(() => { load(); }, [load]);
 
@@ -190,6 +209,13 @@ export default function TodayTasks() {
         setRepMonthDay(Number(today.slice(8)));
         setRepWeekday(new Date(`${today}T12:00:00`).getDay());
         setShowRepeats(true);
+      } else if (assignTo) {
+        const due = addFor === 'tomorrow' ? tomorrow : today;
+        const d = await enqueue(() => api.post('/api/work/assign', { to: assignTo, title: text, due }));
+        setAssigned(d.assigned || []);
+        setShowAssigned(true);
+        offerUndo({ text: `Gave “${text}” to ${titleCase(d.person.username)}, due ${due === today ? 'today' : `tomorrow, ${shortLabel(tomorrow)}`}. It will be on their list the next time they open the Hub.` });
+        setAssignTo('');
       } else {
         const due = addFor === 'tomorrow' ? tomorrow : today;
         const d = await enqueue(() => api.post('/api/work', { kind: 'task', title: text, due }));
@@ -197,7 +223,7 @@ export default function TodayTasks() {
         if (due !== today) offerUndo({ text: `Added “${text}” for tomorrow, ${shortLabel(tomorrow)}.` });
         else setNote(null);
       }
-      if (parts.overdue.length + parts.today.length >= MAX_SHOWN) setShowAll(true);
+      if (!assignTo && !repeatOn && parts.overdue.length + parts.today.length >= MAX_SHOWN) setShowAll(true);
       setTitle('');
       setError('');
       addInput.current?.focus();
@@ -252,6 +278,36 @@ export default function TodayTasks() {
       setError(err.message);
     } finally {
       setNextBusy(false);
+    }
+  };
+
+  // ---- Giving a task from your own list to someone else, or sending it back ----
+  const startHand = (id) => { setHandFor(id); setHandTo(''); setNote(null); };
+  const closeHand = () => { setHandFor(''); setHandTo(''); };
+  const sameName = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+  const handOff = async (e, item) => {
+    e.preventDefault();
+    if (!handTo || handBusy) return;
+    setHandBusy(true);
+    try {
+      // A note typed a moment ago goes along with the task, so it is sent first.
+      if (pending.current[item.id] !== undefined) saveNotes(item.id, pending.current[item.id], true);
+      const d = await enqueue(() => api.put('/api/work/assign', { id: item.id, to: handTo }));
+      edits.current += 1;
+      setItems(d.items || []);
+      setAssigned(d.assigned || []);
+      closeHand();
+      setError('');
+      const who = titleCase(d.person.username);
+      if (d.sentBack) offerUndo({ text: `Sent “${item.title}” back to ${who}.` });
+      else {
+        setShowAssigned(true);
+        offerUndo({ text: `Gave “${item.title}” to ${who}. It will be on their list the next time they open the Hub.` });
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setHandBusy(false);
     }
   };
 
@@ -320,6 +376,19 @@ export default function TodayTasks() {
     if (isoOf(when) === today) return `Done today, ${when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
     return `Done ${shortLabel(isoOf(when))}`;
   };
+  // Tasks given to others: the open ones, then the ones finished in the last week.
+  const assignedOpen = assigned.filter((a) => a.status !== 'done');
+  const assignedShown = [...assignedOpen, ...splitDone(assigned, today)];
+  const assignedLate = assignedOpen.filter((a) => a.due && a.due < today).length;
+  const assignedStatus = (a) => {
+    if (a.status === 'done') {
+      const when = new Date(a.completedAt);
+      return `Done ${shortLabel(isoOf(when))}, ${when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+    }
+    if (a.pending) return `${titleCase(a.to)} has not opened the Hub yet`;
+    if (a.due && a.due < today) return `Late: was due ${shortLabel(a.due)}`;
+    return a.due ? `Due ${a.due === today ? 'today' : shortLabel(a.due)}` : 'No date';
+  };
   const stepLabel = (s) => {
     if (s.missing) return 'An earlier step that is no longer on your list';
     if (s.status === 'done') {
@@ -357,6 +426,8 @@ export default function TodayTasks() {
             {i.kind !== 'task' && <span className="tag planned">{KIND[i.kind]}</span>}
             {nameOf(i.project) && <span>{nameOf(i.project)}</span>}
             {i.repeatLabel && <span className="tag planned" title="This task comes from a repeating task">Repeats · {i.repeatLabel}</span>}
+            {i.assignedBy && <span className="tag planned today-from" title={`Given to you by ${titleCase(i.assignedBy)}`}>From {titleCase(i.assignedBy)}{i.passedBy ? `, passed on by ${titleCase(i.passedBy)}` : ''}</span>}
+            {i.returnedBy && <span className="tag planned today-from" title={`${titleCase(i.returnedBy)} sent this back to you`}>Sent back by {titleCase(i.returnedBy)}</span>}
             {after && <span className="today-after" title={`Next step after: ${after}`}>After “{after}”</span>}
             <button
               type="button"
@@ -393,9 +464,24 @@ export default function TodayTasks() {
             )}
           </div>
         </div>
-        {done ? null : undated
-          ? <button type="button" className="btn small today-move" onClick={() => toToday(i)} disabled={busyId === i.id}>Do today</button>
-          : <button type="button" className="btn small today-move" onClick={() => toTomorrow(i)} disabled={busyId === i.id}>Move to tomorrow</button>}
+        {done ? null : (
+          <div className="today-actions">
+            {undated
+              ? <button type="button" className="btn small today-move" onClick={() => toToday(i)} disabled={busyId === i.id}>Do today</button>
+              : <button type="button" className="btn small today-move" onClick={() => toTomorrow(i)} disabled={busyId === i.id}>Move to tomorrow</button>}
+            {people.length > 0 && i.kind !== 'appointment' && (
+              <button
+                type="button"
+                className="btn small today-handoff-toggle"
+                aria-expanded={handFor === i.id}
+                aria-label={`${i.assignedBy ? 'Reassign or send back' : 'Give to someone else'}: ${i.title}`}
+                onClick={() => (handFor === i.id ? closeHand() : startHand(i.id))}
+              >
+                {i.assignedBy ? 'Reassign' : 'Assign'}
+              </button>
+            )}
+          </div>
+        )}
         {steps && (
           <div className="today-chain" id={`today-chain-${i.id}`}>
             <ol className="today-chain-list">
@@ -420,6 +506,7 @@ export default function TodayTasks() {
               onChange={(e) => typeNote(i.id, e.target.value)}
               onBlur={(e) => saveNotes(i.id, e.target.value, true)}
             />
+            {i.assignedBy && <div className="tiny muted today-notes-who">{titleCase(i.assignedBy)} can read these notes.</div>}
             <div className="tiny muted today-notes-foot">
               <span className={saved[i.id] === 'error' ? 'today-late' : ''} role="status">{statusText[saved[i.id]] || ''}</span>
               {text.length > MAX_NOTE - 200 && <span>{text.length} of {MAX_NOTE}</span>}
@@ -440,6 +527,23 @@ export default function TodayTasks() {
               {nextWhen === 'pick' && <input className="input" type="date" aria-label="Due date" value={nextDate} min={today} onChange={(e) => setNextDate(e.target.value)} />}
               <button type="submit" className="btn solid small" disabled={!nextTitle.trim() || nextBusy || (nextWhen === 'pick' && !nextDate)}>Add next step</button>
               <button type="button" className="btn small" onClick={closeNext}>Cancel</button>
+            </div>
+          </form>
+        )}
+        {!done && handFor === i.id && (
+          <form className="today-next today-handoff" id={`today-handoff-${i.id}`} onSubmit={(e) => handOff(e, i)}>
+            <div className="tiny muted">{i.assignedBy ? `Pass on or send back “${i.title}”` : `Give “${i.title}” to someone else`}. It leaves your list.</div>
+            <div className="today-next-row">
+              <select className="select" aria-label="Give it to" value={handTo} autoFocus onChange={(e) => setHandTo(e.target.value)}>
+                <option value="">Choose a person</option>
+                {people.map((p) => (
+                  <option key={p.username} value={p.username}>
+                    {titleCase(p.username)}{p.profile ? ` (${p.profile})` : ''}{sameName(p.username, i.assignedBy) ? ' · gave it to you' : ''}
+                  </option>
+                ))}
+              </select>
+              <button type="submit" className="btn solid small" disabled={!handTo || handBusy}>{sameName(handTo, i.assignedBy) ? 'Send back' : 'Give'}</button>
+              <button type="button" className="btn small" onClick={closeHand}>Cancel</button>
             </div>
           </form>
         )}
@@ -466,7 +570,7 @@ export default function TodayTasks() {
             id="today-add-title"
             ref={addInput}
             className="input"
-            placeholder={repeatOn ? 'Add a repeating task' : 'Add a task'}
+            placeholder={repeatOn ? 'Add a repeating task' : assignTo ? `Give a task to ${titleCase(assignTo)}` : 'Add a task'}
             value={title}
             maxLength={200}
             onChange={(e) => setTitle(e.target.value)}
@@ -474,13 +578,19 @@ export default function TodayTasks() {
           <button type="submit" className="btn solid small" disabled={!title.trim() || adding}>Add</button>
           <div className="today-add-options">
             <label className="today-repeat-toggle">
-              <input type="checkbox" checked={repeatOn} onChange={(e) => setRepeatOn(e.target.checked)} />
+              <input type="checkbox" checked={repeatOn} disabled={!!assignTo} onChange={(e) => { setRepeatOn(e.target.checked); if (e.target.checked) setAssignTo(''); }} />
               <span>Repeats</span>
             </label>
             {!repeatOn && (
               <select className="select" aria-label="Due" value={addFor} onChange={(e) => setAddFor(e.target.value)}>
                 <option value="today">Today</option>
                 <option value="tomorrow">Tomorrow</option>
+              </select>
+            )}
+            {!repeatOn && people.length > 0 && (
+              <select className="select" aria-label="Assign to" value={assignTo} onChange={(e) => setAssignTo(e.target.value)}>
+                <option value="">For me</option>
+                {people.map((p) => <option key={p.username} value={p.username}>For {titleCase(p.username)}{p.profile ? ` (${p.profile})` : ''}</option>)}
               </select>
             )}
             {repeatOn && (
@@ -571,6 +681,45 @@ export default function TodayTasks() {
                     </div>
                   )}
                 </>
+              )}
+            </div>
+          )}
+
+          {assignedShown.length > 0 && (
+            <div className="today-quiet">
+              <button type="button" className="today-toggle" aria-expanded={showAssigned} onClick={() => setShowAssigned((v) => !v)}>
+                {`${assignedShown.length} assigned to others`}{assignedLate ? ` (${assignedLate} late)` : ''}{showAssigned ? ' (hide)' : ''}
+              </button>
+              {showAssigned && (
+                <ul className="today-list today-assigned" style={{ marginTop: 6 }}>
+                  {assignedShown.map((a) => {
+                    const late = a.status !== 'done' && !a.pending && a.due && a.due < today;
+                    const open = !!openAssignedNotes[a.id];
+                    return (
+                      <li key={a.id} className={`today-assigned-row${a.status === 'done' ? ' done' : ''}`}>
+                        <div className="today-title">{a.title}</div>
+                        <div className="tiny muted today-meta">
+                          <span>To {titleCase(a.to)}{a.toProfile ? ` (${a.toProfile})` : ''}</span>
+                          <span className={late ? 'today-late' : ''}>{assignedStatus(a)}</span>
+                          {a.passedBy && <span>Passed on by {titleCase(a.passedBy)}</span>}
+                          {a.notes && (
+                            <button
+                              type="button"
+                              className={`today-notes-toggle has${open ? ' open' : ''}`}
+                              aria-expanded={open}
+                              aria-controls={`today-assigned-notes-${a.id}`}
+                              aria-label={`${open ? 'Hide' : 'Show'} the notes ${titleCase(a.to)} wrote on ${a.title}`}
+                              onClick={() => setOpenAssignedNotes((o) => (o[a.id] ? without(o, a.id) : { ...o, [a.id]: true }))}
+                            >
+                              Notes
+                            </button>
+                          )}
+                        </div>
+                        {a.notes && open && <div className="tiny today-chain-notes" id={`today-assigned-notes-${a.id}`}>{a.notes}</div>}
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </div>
           )}

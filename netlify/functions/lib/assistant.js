@@ -4,6 +4,7 @@ import { DEFAULT_PROJECTS, buildModules, normalizeModule } from '../../../shared
 import { addItem, changeItem, formatTime, loadWork, removeItem } from './work.js';
 import { addRepeat, materialize, plausibleToday } from './repeats.js';
 import { describeRule, nextOn, occursOn } from '../../../shared/repeats.js';
+import { assignNew, handOff, loadPeople, receiveAssigned, trackAssigned } from './assign.js';
 
 // Everything the chat function needs that is not the HTTP plumbing: settings, the
 // instructions given to the model, the tools it may call, and per-person chat storage.
@@ -74,7 +75,8 @@ export function weekdayOf(iso) {
 // ---- Instructions ----------------------------------------------------------------------
 
 export async function buildSystemPrompt({ store, session, config, today }) {
-  const [projects, modules] = await Promise.all([loadProjectsList(store), loadModulesList(store)]);
+  const [projects, modules, everyone] = await Promise.all([loadProjectsList(store), loadModulesList(store), loadPeople(store)]);
+  const others = session.role === 'viewer' ? [] : everyone.filter((p) => p.username.toLowerCase() !== String(session.username).toLowerCase());
   const profile = session.profile || '';
   const guide = (profile && config.profiles[profile]) || '';
   const active = projects.filter((p) => p.status !== 'archived');
@@ -92,6 +94,9 @@ export async function buildSystemPrompt({ store, session, config, today }) {
     'Active projects (use the project id when saving an item to a project):',
     ...(active.length ? active.map((p) => `- ${p.id}: ${p.name}${p.job ? `, job ${p.job}` : ''}${p.gc ? `, GC ${p.gc}` : ''}`) : ['- none yet']),
     '',
+    'People this person can give tasks to (use the username):',
+    ...(others.length ? others.map((p) => `- ${p.username}${p.profile ? `, ${p.profile}` : ''}`) : ['- nobody else has an account yet']),
+    '',
     'Tools in the Hub this person can open:',
     ...(tools.length ? tools.map((m) => `- ${m.name} (${m.category}): ${m.blurb || 'no description'}`) : ['- none listed']),
     '',
@@ -99,6 +104,9 @@ export async function buildSystemPrompt({ store, session, config, today }) {
     '- To keep track of anything the person wants remembered, call add_item. Use kind "appointment" for something with a set date (it also goes on their calendar), "followup" for something they are waiting on someone else for, and "task" for everything else.',
     '- For something that comes back on the same day every month ("the 10th of every month") or the same weekday every week ("every Monday"), call add_item with repeat and no due_date. Only tasks can repeat. The Today box on Home shows a repeating task on each day it applies, as its own task for that day.',
     '- When the person finishes a task and has a next step ("now I need to send the cut sheets to Suffolk"), call list_items with status "all" to find the earlier task\'s id, then call add_item with follows set to that id. The new task is linked to the earlier one and starts in the same project. Do not set up later steps ahead of time unless they ask.',
+    '- To give a task to someone else ("have Dana submit the cut sheets by Friday"), call add_item with assign_to set to their username. It goes on their list, not this person\'s, and appears there the next time they open the Hub. Only tasks and follow-ups can be given away. Say who it went to once the tool call succeeds. If the person is unclear, ask which one rather than guessing.',
+    '- To pass a task that is already on this person\'s list to someone else, or to send back a task someone gave them, call hand_off_item with the item id (from list_items) and the person. A list item with assigned_by was given to this person by someone else.',
+    '- To see how the tasks this person gave to others are going ("did Dana finish the cut sheets?"), call list_assigned.',
     '- Before changing or deleting an item, call list_items to get its id.',
     '- When asked what is due, coming up or overdue, call list_items first. The list may have changed since earlier in the chat.',
     '- Say something was saved, changed or deleted only after the tool call succeeded. If a tool returns an error, tell the person plainly and fix it or ask.',
@@ -149,6 +157,7 @@ export const TOOLS = [
           required: ['frequency', 'day'],
         },
         follows: { type: 'string', description: 'The id of an earlier task this one is the next step after (from list_items). It is linked to that task and starts in the same project.' },
+        assign_to: { type: 'string', description: 'Username of another person to give this task to. It goes on their list instead of this person\'s. Only for kind "task" or "followup", and not together with repeat or follows.' },
       },
       required: ['kind', 'title'],
     },
@@ -176,6 +185,20 @@ export const TOOLS = [
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
   },
   {
+    name: 'hand_off_item',
+    description: 'Give a task or follow-up that is on this person\'s list to someone else. If that person is the one who gave it to this person, it goes back to them. The task leaves this person\'s list.',
+    input_schema: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'The item id from list_items.' }, to: { type: 'string', description: 'Username of the person to give it to.' } },
+      required: ['id', 'to'],
+    },
+  },
+  {
+    name: 'list_assigned',
+    description: 'List the tasks this person gave to other people that are still being followed, with each one\'s current status (open or done), due date and any notes the other person wrote.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
     name: 'search_chats',
     description: 'Search this person\'s saved chats, including chats that came from other Dinto apps, for words or topics they mentioned before.',
     input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
@@ -191,6 +214,8 @@ function describe(item, projects) {
   if (item.project) out.project = projectName(projects, item.project) || item.project;
   if (item.notes) out.notes = item.notes;
   if (item.parentId) out.follows = item.parentId;
+  if (item.assignedBy) out.assigned_by = item.assignedBy;
+  if (item.returnedBy) out.sent_back_by = item.returnedBy;
   if (item.repeatLabel) out.repeating = item.repeatLabel;
   return out;
 }
@@ -210,6 +235,7 @@ export async function runTool(name, input, ctx) {
   const today = plausibleToday(ctx.today) ? ctx.today : newYorkToday();
 
   if (name === 'list_items') {
+    await receiveAssigned(store, username); // tasks other people have given this person are on the list before it is read
     await materialize(store, username, today); // repeating tasks that have come due are on the list before it is read
     let items = await loadWork(store, username);
     const status = x.status || 'open';
@@ -226,6 +252,20 @@ export async function runTool(name, input, ctx) {
     items.sort((a, b) => (a.due || '9999-99-99').localeCompare(b.due || '9999-99-99') || (a.time || '').localeCompare(b.time || ''));
     const shown = items.slice(0, 60).map((i) => describe(i, projects));
     return { content: cap({ count: items.length, items: shown }), isError: false, label: 'Checked your list', changed: false };
+  }
+
+  if (name === 'add_item' && x.assign_to) {
+    if (x.repeat) return fail('A task given to someone else cannot repeat.');
+    if (x.follows) return fail('A task given to someone else cannot follow one of this person\'s own tasks.');
+    const { item, person, error } = await assignNew(store, username, {
+      to: x.assign_to, kind: x.kind, title: x.title, due: x.due_date ?? '', time: x.time ?? '', project: x.project ?? '', notes: x.notes ?? '', createdBy: 'assistant',
+    }, projects);
+    if (error) return fail(error);
+    const when = item.due ? ` · ${item.due}${item.time ? ` ${formatTime(item.time)}` : ''}` : '';
+    return {
+      content: cap({ saved: { ...describe(item, projects), assigned_to: person.username, note: 'It is on their list the next time they open the Hub.' } }),
+      isError: false, label: `Gave to ${person.username}: ${item.title}${when}`, changed: true,
+    };
   }
 
   if (name === 'add_item' && x.repeat) {
@@ -277,6 +317,25 @@ export async function runTool(name, input, ctx) {
     const { item, error } = await removeItem(store, username, String(x.id));
     if (error) return fail(error);
     return { content: cap({ deleted: describe(item, projects) }), isError: false, label: `Deleted: ${item.title}`, changed: true };
+  }
+
+  if (name === 'hand_off_item') {
+    if (!x.id) return fail('id is required');
+    const { item, person, sentBack, error } = await handOff(store, username, String(x.id), x.to);
+    if (error) return fail(error);
+    return {
+      content: cap({ handed_off: { title: item.title, to: person.username, sent_back: sentBack } }),
+      isError: false, label: `${sentBack ? 'Sent back to' : 'Gave to'} ${person.username}: ${item.title}`, changed: true,
+    };
+  }
+
+  if (name === 'list_assigned') {
+    const entries = await trackAssigned(store, username);
+    const shown = entries.slice(0, 40).map((e) => ({
+      id: e.id, title: e.title, assigned_to: e.to, status: e.pending ? 'not opened yet' : e.status,
+      ...(e.due ? { due: e.due } : {}), ...(e.completedAt ? { done_on: e.completedAt.slice(0, 10) } : {}), ...(e.notes ? { notes: e.notes } : {}),
+    }));
+    return { content: cap({ count: entries.length, items: shown }), isError: false, label: 'Checked tasks you gave to others', changed: false };
   }
 
   if (name === 'search_chats') {

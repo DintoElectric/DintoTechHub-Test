@@ -60,7 +60,17 @@
 .today-next-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .today-next-row .select, .today-next-row .input { width: auto; min-width: 140px; min-height: 40px; }
 
+/* Giving tasks to other people */
+.today-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.today-from { max-width: 100%; }
+.today-notes-who { margin-top: 4px; }
+.today-assigned-row { padding: 10px 0; border-top: 1px solid var(--border); }
+.today-assigned-row:first-child { border-top: 0; }
+.today-assigned-row.done .today-title { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.today-assigned-row .today-chain-notes { margin-top: 6px; }
+.today-add-options .today-assign { display: inline-flex; }
+
 @media (max-width: 520px) {
   .today-row { grid-template-columns: auto minmax(0, 1fr); }
-  .today-move { grid-column: 2; justify-self: start; }
+  .today-actions { grid-column: 2; justify-content: flex-start; }
 }
