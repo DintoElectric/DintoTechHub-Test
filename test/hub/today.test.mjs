@@ -158,3 +158,88 @@ test('your list is yours: nobody else can move your task, and viewers have no li
   assert.equal((await call(SAM, 'GET')).data.items.find((i) => i.id === id).due, '2026-12-08');
   assert.equal((await call(VAL, 'GET')).status, 403);
 });
+
+// ---- Adding tasks and notes from the Today box ----
+
+test('a task added from the box lands on today with no notes, and notes can be saved on it later', async () => {
+  const made = await call(SAM, 'POST', { kind: 'task', title: 'Call the inspector', due: '2026-12-08' });
+  assert.equal(made.status, 200);
+  assert.equal(made.data.item.due, '2026-12-08');
+  assert.equal(made.data.item.status, 'open');
+  assert.equal(made.data.item.notes, '');
+  const id = made.data.item.id;
+  const saved = await call(SAM, 'PUT', { id, notes: 'Dave Ruiz 203-555-0147, said he can come Thursday.\nLeft voicemail 9:15.' });
+  assert.equal(saved.status, 200);
+  const back = (await call(SAM, 'GET')).data.items.find((i) => i.id === id);
+  assert.equal(back.notes, 'Dave Ruiz 203-555-0147, said he can come Thursday.\nLeft voicemail 9:15.', 'line breaks survive');
+  assert.equal(back.title, 'Call the inspector');
+  assert.equal(back.due, '2026-12-08');
+});
+
+test('a task cannot be added without a title', async () => {
+  assert.equal((await call(SAM, 'POST', { kind: 'task', title: '   ', due: '2026-12-08' })).status, 400);
+  assert.equal((await call(SAM, 'POST', { kind: 'task', due: '2026-12-08' })).status, 400);
+});
+
+test('notes survive moving to tomorrow, marking done and undoing, and can be cleared', async () => {
+  const { data } = await call(SAM, 'POST', { kind: 'task', title: 'Chase the RFI', due: '2026-12-08', notes: 'Waiting on structural' });
+  const id = data.item.id;
+  const get = async () => (await call(SAM, 'GET')).data.items.find((i) => i.id === id);
+  await call(SAM, 'PUT', { id, due: '2026-12-09' });
+  assert.equal((await get()).notes, 'Waiting on structural');
+  await call(SAM, 'PUT', { id, status: 'done' });
+  assert.equal((await get()).notes, 'Waiting on structural');
+  await call(SAM, 'PUT', { id, status: 'open' });
+  assert.equal((await get()).notes, 'Waiting on structural');
+  await call(SAM, 'PUT', { id, notes: '' });
+  assert.equal((await get()).notes, '');
+  assert.equal((await get()).due, '2026-12-09');
+});
+
+test('saving a note changes only the note', async () => {
+  const { data } = await call(SAM, 'POST', { kind: 'task', title: 'Order panels', due: '2026-12-08', time: '10:30' });
+  const id = data.item.id;
+  const before = (await call(SAM, 'GET')).data.items.find((i) => i.id === id);
+  await call(SAM, 'PUT', { id, notes: '  PO 4471 sent  ' });
+  const after = (await call(SAM, 'GET')).data.items.find((i) => i.id === id);
+  assert.equal(after.notes, 'PO 4471 sent', 'trimmed');
+  for (const k of ['title', 'due', 'time', 'kind', 'project', 'status', 'createdAt']) assert.equal(after[k], before[k], k);
+});
+
+test('a note is limited to 2,000 characters, which is what the box allows typing', async () => {
+  const { data } = await call(SAM, 'POST', { kind: 'task', title: 'Long note', due: '2026-12-08' });
+  await call(SAM, 'PUT', { id: data.item.id, notes: 'x'.repeat(2600) });
+  assert.equal((await call(SAM, 'GET')).data.items.find((i) => i.id === data.item.id).notes.length, 2000);
+});
+
+test('notes on an appointment go to its calendar entry without moving it', async () => {
+  const made = await call(SAM, 'POST', { kind: 'appointment', title: 'Owner meeting', due: '2026-12-08', time: '13:00' });
+  const id = made.data.item.id;
+  await call(SAM, 'PUT', { id, notes: 'Bring the revised schedule' });
+  const list = await (await events(new Request('http://t.local/api/events', { headers: { cookie: SAM } }))).json();
+  const ev = list.events.filter((e) => e.itemId === id);
+  assert.equal(ev.length, 1);
+  assert.equal(ev[0].notes, 'Bring the revised schedule');
+  assert.equal(ev[0].date, '2026-12-08');
+  assert.equal(ev[0].time, '13:00');
+});
+
+test('notes are private to the account', async () => {
+  const { data } = await call(SAM, 'POST', { kind: 'task', title: 'Sam only', due: '2026-12-08', notes: 'secret contact' });
+  const id = data.item.id;
+  assert.equal((await call(PAT, 'PUT', { id, notes: 'overwritten' })).status, 404);
+  assert.equal((await call(SAM, 'GET')).data.items.find((i) => i.id === id).notes, 'secret contact');
+  assert.ok(!JSON.stringify((await call(PAT, 'GET')).data).includes('secret contact'));
+  assert.equal((await call(VAL, 'PUT', { id, notes: 'x' })).status, 403);
+});
+
+test('one at a time, in order: a note followed by a move keeps both changes', async () => {
+  const { data } = await call(SAM, 'POST', { kind: 'task', title: 'Sequence', due: '2026-12-08' });
+  const id = data.item.id;
+  await call(SAM, 'PUT', { id, notes: 'first' });
+  await call(SAM, 'PUT', { id, due: '2026-12-09' });
+  await call(SAM, 'PUT', { id, notes: 'second' });
+  const back = (await call(SAM, 'GET')).data.items.find((i) => i.id === id);
+  assert.equal(back.notes, 'second');
+  assert.equal(back.due, '2026-12-09');
+});

@@ -15,7 +15,24 @@
 .today-more { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .today-quiet { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
 .today-toggle { background: none; border: 0; padding: 0; min-height: 32px; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+/* Adding a task */
+.today-add { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin-bottom: 14px; }
+.today-add .select { width: auto; min-width: 112px; }
+.today-add .btn { min-height: 44px; }
+
+/* Notes attached to a task: a small toggle by the title, a text box that opens under the row */
+.today-notes-toggle { background: none; border: 0; padding: 0; min-height: 28px; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; display: inline-flex; align-items: center; gap: 6px; }
+.today-notes-toggle::before { content: ''; width: 0; height: 0; border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; }
+.today-notes-toggle.open::before { border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; border-bottom: 0; }
+.today-notes-toggle.has { font-weight: 600; }
+.today-notes-toggle.has::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.today-notes { grid-column: 2 / -1; margin-top: 2px; }
+.today-notes .textarea { min-height: 96px; width: 100%; }
+.today-notes-foot { display: flex; justify-content: space-between; gap: 8px; min-height: 18px; margin-top: 4px; }
 @media (max-width: 520px) {
   .today-row { grid-template-columns: auto minmax(0, 1fr); }
   .today-move { grid-column: 2; justify-self: start; }
+  .today-add { grid-template-columns: minmax(0, 1fr) auto; }
+  .today-add .input { grid-column: 1 / -1; }
+  .today-add .select { min-width: 0; }
 }
