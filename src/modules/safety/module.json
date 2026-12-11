@@ -6,5 +6,6 @@
   "icon": "shield",
   "status": "Beta",
   "visibility": "restricted",
-  "projectMenu": true
+  "projectMenu": true,
+  "logo": "safety/icon-512.png"
 }

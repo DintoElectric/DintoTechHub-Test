@@ -33,6 +33,9 @@ const without = (obj, key) => { const { [key]: _gone, ...rest } = obj; return re
 // time they open the Hub) and you follow it under "assigned to others": still open, late, or done, with the notes they
 // wrote. A task on your own list can be given to someone else, or sent back to whoever gave it to you.
 //
+// A task can belong to a project: pick one when adding it, or click the project (or "Add project") on a task to change it.
+// The same tasks are listed, with the ones due later too, on each project's own page.
+//
 // Two more things live here:
 //  - A task can repeat: on a day of the month ("the 10th") or a day of the week ("Monday"). The Hub makes a
 //    fresh task for each day it applies, so it shows up in this box on that day.
@@ -62,6 +65,8 @@ export default function TodayTasks() {
   const [confirmStop, setConfirmStop] = useState('');
   const [title, setTitle] = useState('');
   const [addFor, setAddFor] = useState('today');
+  const [addProject, setAddProject] = useState(''); // '' = not in a project; kept between tasks so several can go in one project
+  const [projFor, setProjFor] = useState('');       // the task whose project is being changed
   const [repeatOn, setRepeatOn] = useState(false);
   const [repType, setRepType] = useState('monthly');
   const [repMonthDay, setRepMonthDay] = useState(() => Number(localToday().slice(8)));
@@ -137,6 +142,17 @@ export default function TodayTasks() {
   }, []);
 
   const nameOf = (id) => projects.find((p) => p.id === id)?.name || '';
+  // Active projects a task can be put in, A to Z.
+  const pickable = useMemo(
+    () => projects.filter((p) => p.status !== 'archived').sort((a, b) => a.name.localeCompare(b.name)),
+    [projects],
+  );
+  // A task already in an archived project still shows it in its own picker.
+  const archivedOf = (id) => {
+    const p = projects.find((x) => x.id === id);
+    return p && p.status === 'archived' ? p : null;
+  };
+  const inProject = addProject ? ` in ${nameOf(addProject)}` : '';
   const parts = useMemo(() => splitToday(items, today), [items, today]);
   const linked = useMemo(() => linkedIds(items), [items]);
   const tomorrow = tomorrowOf(today);
@@ -197,12 +213,12 @@ export default function TodayTasks() {
     setAdding(true);
     try {
       if (repeatOn) {
-        const d = await enqueue(() => api.post('/api/work/repeats', { title: text, repeat: rule, today }));
+        const d = await enqueue(() => api.post('/api/work/repeats', { title: text, repeat: rule, today, project: addProject }));
         edits.current += 1;
         setItems(d.items || []);
         setRepeats(d.repeats || []);
         const first = nextOn(rule, today);
-        offerUndo({ text: `Added “${text}”. ${describeRule(rule)}. ${first === today ? 'Today\'s task is already in the list below.' : `The first one will show up on ${shortLabel(first)}.`}` });
+        offerUndo({ text: `Added “${text}”${inProject}. ${describeRule(rule)}. ${first === today ? 'Today\'s task is already in the list below.' : `The first one will show up on ${shortLabel(first)}.`}` });
         // The next task starts from a clean form: not repeating, monthly, on today's day.
         setRepeatOn(false);
         setRepType('monthly');
@@ -211,16 +227,16 @@ export default function TodayTasks() {
         setShowRepeats(true);
       } else if (assignTo) {
         const due = addFor === 'tomorrow' ? tomorrow : today;
-        const d = await enqueue(() => api.post('/api/work/assign', { to: assignTo, title: text, due }));
+        const d = await enqueue(() => api.post('/api/work/assign', { to: assignTo, title: text, due, project: addProject }));
         setAssigned(d.assigned || []);
         setShowAssigned(true);
-        offerUndo({ text: `Gave “${text}” to ${titleCase(d.person.username)}, due ${due === today ? 'today' : `tomorrow, ${shortLabel(tomorrow)}`}. It will be on their list the next time they open the Hub.` });
+        offerUndo({ text: `Gave “${text}”${inProject} to ${titleCase(d.person.username)}, due ${due === today ? 'today' : `tomorrow, ${shortLabel(tomorrow)}`}. It will be on their list the next time they open the Hub.` });
         setAssignTo('');
       } else {
         const due = addFor === 'tomorrow' ? tomorrow : today;
-        const d = await enqueue(() => api.post('/api/work', { kind: 'task', title: text, due }));
+        const d = await enqueue(() => api.post('/api/work', { kind: 'task', title: text, due, project: addProject }));
         edit((prev) => [...(prev || []), d.item]);
-        if (due !== today) offerUndo({ text: `Added “${text}” for tomorrow, ${shortLabel(tomorrow)}.` });
+        if (due !== today) offerUndo({ text: `Added “${text}”${inProject} for tomorrow, ${shortLabel(tomorrow)}.` });
         else setNote(null);
       }
       if (!assignTo && !repeatOn && parts.overdue.length + parts.today.length >= MAX_SHOWN) setShowAll(true);
@@ -244,6 +260,18 @@ export default function TodayTasks() {
     } catch (err) {
       setError(err.message);
     }
+  };
+
+  // ---- Putting a task in a project, moving it to another, or taking it out ----
+  const startProject = (id) => { setProjFor(id); setNote(null); };
+  const setProject = (i, value) => {
+    setProjFor('');
+    if (value === (i.project || '')) return undefined;
+    const text = value
+      ? `Put “${i.title}” in ${nameOf(value)}.`
+      : `Took “${i.title}” out of ${nameOf(i.project) || 'its project'}.`;
+    // A task that came from an archived project cannot be put back in it, so there is no Undo for that one.
+    return change(i, { project: value }, archivedOf(i.project) ? null : { project: i.project || '' }, text);
   };
 
   // ---- A next step built on a finished task ----
@@ -424,7 +452,20 @@ export default function TodayTasks() {
             {!done && i.time && <span>{clock(i.time)}</span>}
             {late && <span className="today-late">Was due {shortLabel(i.due)}</span>}
             {i.kind !== 'task' && <span className="tag planned">{KIND[i.kind]}</span>}
-            {nameOf(i.project) && <span>{nameOf(i.project)}</span>}
+            {done ? (
+              nameOf(i.project) && <span>{nameOf(i.project)}</span>
+            ) : (
+              <button
+                type="button"
+                className={`today-project${i.project && nameOf(i.project) ? ' set' : ''}`}
+                aria-expanded={projFor === i.id}
+                aria-controls={`today-project-${i.id}`}
+                aria-label={`${nameOf(i.project) ? `Project: ${nameOf(i.project)}. Change the project` : 'Put in a project'} for ${i.title}`}
+                onClick={() => (projFor === i.id ? setProjFor('') : startProject(i.id))}
+              >
+                {nameOf(i.project) || 'Add project'}
+              </button>
+            )}
             {i.repeatLabel && <span className="tag planned" title="This task comes from a repeating task">Repeats · {i.repeatLabel}</span>}
             {i.assignedBy && <span className="tag planned today-from" title={`Given to you by ${titleCase(i.assignedBy)}`}>From {titleCase(i.assignedBy)}{i.passedBy ? `, passed on by ${titleCase(i.passedBy)}` : ''}</span>}
             {i.returnedBy && <span className="tag planned today-from" title={`${titleCase(i.returnedBy)} sent this back to you`}>Sent back by {titleCase(i.returnedBy)}</span>}
@@ -530,6 +571,19 @@ export default function TodayTasks() {
             </div>
           </form>
         )}
+        {!done && projFor === i.id && (
+          <div className="today-next today-project-edit" id={`today-project-${i.id}`}>
+            <div className="tiny muted">Which project is “{i.title}” for?</div>
+            <div className="today-next-row">
+              <select className="select" aria-label={`Project for ${i.title}`} value={i.project || ''} autoFocus onChange={(e) => setProject(i, e.target.value)}>
+                <option value="">No project</option>
+                {archivedOf(i.project) && <option value={i.project}>{archivedOf(i.project).name} (archived)</option>}
+                {pickable.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <button type="button" className="btn small" onClick={() => setProjFor('')}>Close</button>
+            </div>
+          </div>
+        )}
         {!done && handFor === i.id && (
           <form className="today-next today-handoff" id={`today-handoff-${i.id}`} onSubmit={(e) => handOff(e, i)}>
             <div className="tiny muted">{i.assignedBy ? `Pass on or send back “${i.title}”` : `Give “${i.title}” to someone else`}. It leaves your list.</div>
@@ -585,6 +639,12 @@ export default function TodayTasks() {
               <select className="select" aria-label="Due" value={addFor} onChange={(e) => setAddFor(e.target.value)}>
                 <option value="today">Today</option>
                 <option value="tomorrow">Tomorrow</option>
+              </select>
+            )}
+            {pickable.length > 0 && (
+              <select className="select today-project-pick" aria-label="Project" value={addProject} onChange={(e) => setAddProject(e.target.value)}>
+                <option value="">No project</option>
+                {pickable.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             )}
             {!repeatOn && people.length > 0 && (
@@ -700,6 +760,7 @@ export default function TodayTasks() {
                         <div className="today-title">{a.title}</div>
                         <div className="tiny muted today-meta">
                           <span>To {titleCase(a.to)}{a.toProfile ? ` (${a.toProfile})` : ''}</span>
+                          {nameOf(a.project) && <span>{nameOf(a.project)}</span>}
                           <span className={late ? 'today-late' : ''}>{assignedStatus(a)}</span>
                           {a.passedBy && <span>Passed on by {titleCase(a.passedBy)}</span>}
                           {a.notes && (

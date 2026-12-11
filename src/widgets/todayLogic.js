@@ -48,6 +48,20 @@ export function splitDone(items, today, days = RECENT_DAYS) {
     .sort((a, b) => String(b.completedAt).localeCompare(String(a.completedAt)));
 }
 
+// A project's page: this person's open items in that project (soonest first, the ones with no date after them) and the
+// ones finished in the last week. Unlike the Today box this includes everything due later too.
+export function splitProject(items, projectId, today) {
+  const mine = (items || []).filter((i) => i && projectId && i.project === projectId);
+  const open = mine.filter((i) => i.status !== 'done');
+  return {
+    open: [
+      ...open.filter((i) => i.due).sort(bySchedule),
+      ...open.filter((i) => !i.due).sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))),
+    ],
+    done: splitDone(mine, today),
+  };
+}
+
 // ---- Chains: a task that was built as the next step after an earlier one ----
 
 const byCreated = (a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''));

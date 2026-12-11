@@ -31,7 +31,8 @@ them over (see "First run" below).
 3. Commit and push. Netlify runs `npm install` and `npm run build` for you.
 4. Keep the Netlify environment variables you already have: `SESSION_SECRET`, `ADMIN_USERNAME`,
    `ADMIN_PASSWORD`. Nothing new is required. (Safety adds two optional ones and needs a Netlify Database on the site;
-   see `docs/SAFETY.md`.)
+   see `docs/SAFETY.md`. Drawings needs nothing new; the optional one-time import of the old site's drawings adds two
+   temporary ones, see `docs/DRAWINGS.md`.)
 
 Because the app is built now, **Netlify's publish folder is `dist`**. `netlify.toml` already says so.
 
@@ -42,8 +43,9 @@ Because the app is built now, **Netlify's publish folder is `dist`**. `netlify.t
 - Old Live apps stay public (visible without signing in). Everything else is signed-in only.
 - Tally and Closeout reports are added as Restricted (admins only until permission templates exist).
 - The rest of the Dinto tool list (Drawings, Manpower, Fixture Tracker, Matterport, Panel Schedule from Photo,
-  and the proposed Procore replacements) is added with no address. They show as "Not connected yet", "Planned"
-  or "Proposed" until you set an address in Admin.
+  and the proposed Procore replacements) is added with no address. They show as "Not connected yet" or "Planned"
+  until you set an address in Admin. The Procore replacements are set to Proposed, which hides a tool from
+  everyone, admins included; Admin lists them under their own Proposed heading until you change their status.
 - Old viewer accounts become Viewer accounts. They are rewritten into the new user list the first time you
   change anything on the Users screen.
 - Two sample projects (Yale OML, YNHH Saint Raphael's ED/HVC Phase 2) are added. Edit or delete them in Admin.
@@ -84,10 +86,14 @@ ADMIN_PASSWORD=choose-one
 ```
 npm install --no-save @netlify/database-dev     # a throwaway local Postgres, not saved in package.json
 node --test --test-force-exit test/safety/*.test.mjs
+node --test --test-force-exit test/hub/*.test.mjs      # no database needed
+node --test --test-force-exit test/drawings/*.test.mjs # no database needed
 ```
 
-The Safety tests cover who can open it (signed out, wrong person, viewer, named person, admin), the same-origin check, the
-Hub project sync, and Safety's own records, photos, reports and exports.
+`test/hub/` covers tool logos (upload rules, serving, cleanup). The Safety tests cover who can open it (signed out, wrong person, viewer, named person, admin), the same-origin check, the
+Hub project sync, and Safety's own records, photos, reports and exports. The Drawings tests cover who can use it, projects,
+large-file upload and revisions, each account's private saved comparisons, linking to Hub projects, and the one-time
+import from the old Drawing Viewer.
 
 ## Where things live
 
@@ -100,14 +106,17 @@ shared/hub-session.js       one file other Dinto apps copy to accept the Hub's s
 shared/assistant.js         assistant starter text, per-profile guidance, list item kinds
 netlify/functions/          the API: login, logout, session, modules, projects, users, account, prefs,
                             notes, events, framecheck, chat, work, assistant-config, chat-import,
-                            safety-api, safety-export
+                            safety-api, safety-export, drawings-api, logo
 netlify/functions/lib/      cookies and passwords (auth.js), data store (store.js), accounts (users.js),
                             the assistant (assistant.js), each person's task list (work.js),
                             the tool list and who may open each tool (modules-store.js)
 netlify/functions/lib/safety/   Safety's database, reports and access check
+netlify/functions/lib/drawings/ Drawings' storage, access check, saved comparisons and the one-time import
 netlify/database/migrations/    Safety's tables (all start with safety_), created on deploy
 public/safety/              Safety's screens, served at /safety/ and shown inside the Hub
+public/drawings/            Drawings' screens, served at /drawings/ and shown inside the Hub
 test/safety/                automated tests for Safety and for who may open it
+test/drawings/              automated tests for Drawings and its import
 src/App.jsx                 page routes
 src/shell/                  top bar, side menus, shared pieces
 src/pages/                  Home, Projects, Project overview, Tools, Module host, Calendar, Assistant, Account, Admin
@@ -118,6 +127,7 @@ docs/MIGRATION.md           bringing the other Dinto apps under this sign-in and
 docs/MODULE-CONTRACT.md     how a module folder is laid out and how modules get added
 docs/ASSISTANT.md           turning the assistant on, what it does, limits, privacy, connecting other apps' chats
 docs/SAFETY.md              setting up Safety, who can open it, phones, what changed from the standalone site
+docs/DRAWINGS.md            switching to the built-in Drawings, who can do what, importing the old site's drawings
 ```
 
 If you add a new top-level page in `src/App.jsx`, add a matching rule in `netlify.toml`. The page rules are
@@ -141,6 +151,25 @@ exports) is built in. It uses the Hub sign-in and is a Restricted tool: Admins p
 Admin, Tools and modules, never View-only accounts. It stores records in a Netlify Database, shows inside the Hub, and
 also opens full screen at `/safety/` for phones. Setup steps are in `docs/SAFETY.md`. Data from the old standalone
 Safety site is not moved over.
+
+## Drawings
+
+Drawings (each project's current drawings, revision history and the compare tool) is built in, from the old standalone
+Drawing Viewer. It uses the Hub sign-in; Hub Admins add and change drawings and everyone else can view and compare.
+Saved comparisons are private to each account. It shows inside the Hub and also opens full screen at `/drawings/` for
+tablets. A one-time import copies the old site's projects and drawings across. Setup and the import steps are in
+`docs/DRAWINGS.md`.
+
+## Tool logos and ordering
+
+In Admin, Tools and modules:
+
+- **Order:** drag a row by its handle, or use the arrows. A line shows where it will land.
+- **Logo:** drop a picture on a tool's row, or open the tool and drop it on the logo box (or choose a file). The Hub shrinks it
+  to fit and stores it, so there are no file paths to get right. PNG, JPG, WebP and GIF work; SVG is not accepted.
+- A logo can also be a path or address typed under "Use a file path or web address instead". A path starts from the
+  site's `public` folder, so `public/safety/icon-512.png` is `safety/icon-512.png`, not `icon-512.png`. The editor warns when it
+  cannot find the image.
 
 ## Changing the look
 

@@ -5,6 +5,7 @@ import { useData } from '../data.jsx';
 import { isAdmin, projectMenuModules } from '../access.js';
 import { useTitle } from '../hooks.js';
 import { Crumbs, Loading, ToolTile } from '../shell/parts.jsx';
+import ProjectTasks from '../widgets/ProjectTasks.jsx';
 
 export default function ProjectOverview() {
   const { projectId } = useParams();
@@ -54,6 +55,8 @@ export default function ProjectOverview() {
           <div className="tiles">{tools.map((m) => <ToolTile key={m.id} mod={m} projectId={project.id} />)}</div>
         )}
       </section>
+
+      {user && user.role !== 'viewer' && <ProjectTasks key={project.id} project={project} />}
 
       <section className="card" aria-labelledby="det-h">
         <div className="card-head"><h2 id="det-h">Project details</h2></div>
