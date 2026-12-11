@@ -119,7 +119,7 @@ export async function receiveAssigned(store, username) {
 // ---- Following what you gave away -------------------------------------------------------
 
 // What the person who gave tasks away sees: each task they gave that is still out there, with its live status.
-// Returns entries: { id, title, to, toProfile, status, due, time, completedAt, notes, assignedAt, passedBy, pending }.
+// Returns entries: { id, title, to, toProfile, status, due, time, project, completedAt, notes, assignedAt, passedBy, pending }.
 export async function trackAssigned(store, me) {
   const { blobs } = await store.list({ prefix: outPrefix(me) });
   const people = await loadPeople(store);
@@ -139,7 +139,7 @@ export async function trackAssigned(store, me) {
       const stale = task.status === 'done' && Date.now() - Date.parse(task.completedAt || 0) > TRACK_DONE_FOR;
       if (!stillMine || stale) { await store.delete(b.key); continue; }
       entries.push({
-        id: task.id, title: task.title, to: p.to, toProfile, status: task.status, due: task.due || '', time: task.time || '',
+        id: task.id, title: task.title, to: p.to, toProfile, status: task.status, due: task.due || '', time: task.time || '', project: task.project || '',
         completedAt: task.completedAt || '', notes: task.notes || '', assignedAt: task.assignedAt || p.assignedAt || '', passedBy: task.passedBy || '', pending: false,
       });
       continue;
@@ -148,7 +148,7 @@ export async function trackAssigned(store, me) {
     const waiting = await store.get(inboxKey(p.to, p.id), { type: 'json' }).catch(() => null);
     if (waiting) {
       entries.push({
-        id: p.id, title: p.title, to: p.to, toProfile, status: 'open', due: p.due || '', time: p.time || '', completedAt: '', notes: '', assignedAt: p.assignedAt || '', passedBy: '', pending: true,
+        id: p.id, title: p.title, to: p.to, toProfile, status: 'open', due: p.due || '', time: p.time || '', project: typeof waiting.project === 'string' ? waiting.project : '', completedAt: '', notes: '', assignedAt: p.assignedAt || '', passedBy: '', pending: true,
       });
     } else {
       await store.delete(b.key);

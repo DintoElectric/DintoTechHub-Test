@@ -5,6 +5,7 @@ import { addItem, changeItem, formatTime, loadWork, removeItem } from './work.js
 import { addRepeat, materialize, plausibleToday } from './repeats.js';
 import { describeRule, nextOn, occursOn } from '../../../shared/repeats.js';
 import { assignNew, handOff, loadPeople, receiveAssigned, trackAssigned } from './assign.js';
+import { listDocuments, searchDocuments } from './memory.js';
 
 // Everything the chat function needs that is not the HTTP plumbing: settings, the
 // instructions given to the model, the tools it may call, and per-person chat storage.
@@ -111,6 +112,7 @@ export async function buildSystemPrompt({ store, session, config, today }) {
     '- When asked what is due, coming up or overdue, call list_items first. The list may have changed since earlier in the chat.',
     '- Say something was saved, changed or deleted only after the tool call succeeded. If a tool returns an error, tell the person plainly and fix it or ask.',
     '- search_chats looks through this person\'s earlier chats, including chats that came from other Dinto apps.',
+    '- search_documents looks through the documents this person uploaded in other Dinto apps (specs, contract documents, submittals), and list_documents says which ones are stored. Use them only when the person asks about a document, what it says, or something they uploaded. Do not search for questions that are not about their documents. Those documents are this person\'s alone. Quote what the tool returns and say which document and page it came from.',
     '- You cannot see or change data inside the other tools (RFIs, submittals, drawings, prefab requests, schedules, takeoffs). When the person needs one of those, name the Hub tool to open instead of guessing.',
     '- Never invent dates, projects or details the person did not give you.',
     '- Write plain text. Do not use markdown symbols such as ** or # in your replies.',
@@ -197,6 +199,16 @@ export const TOOLS = [
     name: 'list_assigned',
     description: 'List the tasks this person gave to other people that are still being followed, with each one\'s current status (open or done), due date and any notes the other person wrote.',
     input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'search_documents',
+    description: 'Search the text of documents this person uploaded in other Dinto apps (specs, contract documents, submittals) for words or topics. Returns the best matching pages with the document name and page number. Use only when the question is about their documents.',
+    input_schema: { type: 'object', properties: { query: { type: 'string', description: 'The words to look for, such as "pull box gauge" or "radiology 26 05 33".' } }, required: ['query'] },
+  },
+  {
+    name: 'list_documents',
+    description: 'List the documents stored for this person from other Dinto apps (title, type, project, pages). Optionally narrow by words in the title or project.',
+    input_schema: { type: 'object', properties: { query: { type: 'string' } } },
   },
   {
     name: 'search_chats',
@@ -336,6 +348,18 @@ export async function runTool(name, input, ctx) {
       ...(e.due ? { due: e.due } : {}), ...(e.completedAt ? { done_on: e.completedAt.slice(0, 10) } : {}), ...(e.notes ? { notes: e.notes } : {}),
     }));
     return { content: cap({ count: entries.length, items: shown }), isError: false, label: 'Checked tasks you gave to others', changed: false };
+  }
+
+  if (name === 'search_documents') {
+    const query = String(x.query || '').trim();
+    if (!query) return fail('query is required');
+    const found = await searchDocuments(store, username, query);
+    return { content: cap(found), isError: false, label: 'Searched your documents', changed: false };
+  }
+
+  if (name === 'list_documents') {
+    const found = await listDocuments(store, username, String(x.query || ''));
+    return { content: cap(found), isError: false, label: 'Listed your documents', changed: false };
   }
 
   if (name === 'search_chats') {

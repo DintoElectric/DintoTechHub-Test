@@ -100,11 +100,50 @@ Sending the same `source` and `externalId` again replaces that chat, so the app 
 Limits: 200 messages per chat, 8,000 characters per message. Viewer accounts and unknown usernames are refused. `username` is matched exactly first (ignoring capitals). If there is no exact match, the one Hub account whose name before the `@` is the same is used, so `jdinto@company.com` finds `jdinto` and the other way round. If more than one account would match, nothing is guessed and the chat is refused.
 `HUB_ORIGIN` is the Hub's address, for example `https://hub.dintoelectric.com`.
 
+## Documents other apps send to a person's memory
+
+Besides chats, an app can put the text of documents a person uploaded into that person's private memory in the Hub.
+The Assistant looks in it only when the person asks about a document, through two tools: `search_documents` (finds the
+best matching pages, with the document name and page number) and `list_documents` (says which documents are stored).
+Nothing from it is loaded into a chat otherwise. Only that person's own Assistant can reach their documents; no screen
+or endpoint lists or reads another account's. Only text is stored, never the files.
+
+It uses the same secret and the same way of naming the person as chat import (`CHAT_IMPORT_KEY`, and `username` is
+matched exactly first, then by the part before an `@`).
+
+```js
+// A short document goes in one request.
+await fetch(`${HUB_ORIGIN}/api/memory/import`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.CHAT_IMPORT_KEY}` },
+  body: JSON.stringify({
+    username: 'jdinto',
+    source: 'spec-search',            // the app, short, lowercase
+    externalId: 'ab12cd34',           // that app's id for the document (letters, numbers, . _ -)
+    title: '26 05 33 Raceway and Boxes',
+    kind: 'project',                  // project, other, submittal or contract
+    project: 'Yale OML',              // optional
+    filename: '26 05 33.pdf',         // optional
+    uploadedAt: new Date().toISOString(), // optional
+    part: 0, final: true,
+    pages: [{ p: 1, text: 'Pull boxes shall be 12 gauge...' }, { p: 2, text: '...' }],
+  }),
+});
+```
+
+A long document goes in several requests of up to about 3.5 million characters each: `part: 0`, `part: 1`, and so on, with
+`final: true` on the last one. The document is searchable once the last part arrives. Sending part 0 again replaces
+the document. To remove one, send `DELETE /api/memory/import` with `{ username, source, externalId }`.
+
+Limits: 5,000 pages and 12 million characters per document, 30,000 characters per page, 500 documents per person. The
+Hub answers 413 with a message when one is exceeded, 404 for an unknown username, 403 for a view-only account.
+
 ## Where the code is
 
 - `netlify/functions/chat.js` and `lib/assistant.js`: the chat, the model call, the tools and the daily limit.
 - `netlify/functions/work.js` and `lib/work.js`: each person's list and the Calendar mirror.
 - `netlify/functions/assistant-config.js`: Admin status, test and editable guidance.
-- `netlify/functions/chat-import.js`: the receiving address for other apps.
+- `netlify/functions/chat-import.js`: the receiving address for other apps' chats.
+- `netlify/functions/memory-import.js`, `lib/memory.js` and `lib/owner.js`: the receiving address for other apps' documents, how they are stored and searched, and how a person is found.
 - `shared/assistant.js`: default guidance and starter questions.
 - `src/pages/Assistant.jsx` and `src/pages/admin/AdminAssistant.jsx`: the screens.

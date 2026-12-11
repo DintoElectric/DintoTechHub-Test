@@ -30,10 +30,11 @@ Folders that start with an underscore are ignored. `src/modules/_template/` is a
 | --- | --- |
 | `id` | lowercase letters, numbers and dashes. Must match the folder name. |
 | `category` | Project management, Drawings and field docs, Field, Prefab and materials, Estimating, External, Other |
-| `status` | Live, Beta, Planned, Proposed |
+| `status` | Live, Beta, Planned, Proposed. **Proposed hides the tool from everyone**, admins included: it is left out of menus, All tools, search, direct links and the Assistant, the server sends it only to admins, and its back end treats it as closed to everyone but an admin. Admin → Tools and modules lists it under a separate Proposed heading. Change the status to bring it back. |
 | `visibility` | `public` (no sign-in), `signed-in`, `restricted` (admins, plus the accounts named in `allowedUsers`; never Viewers) |
 | `icon` | any name from `src/icons.jsx` |
 | `projectMenu` | show it in every project's tool menu |
+| `logo` | optional starting logo: a path from the `public` folder (Safety uses `safety/icon-512.png`) or a full address. An admin can replace it later by dropping a picture on the tool in Admin. |
 
 A restricted tool also has an `allowedUsers` list (lowercase account names). It is not set in `module.json`; an Admin ticks
 the names under **Admin → Tools and modules → edit**. Admins always pass. The Hub hides the list from everyone else.
@@ -68,13 +69,20 @@ import { canAccess } from '../../access.js';
   you already loaded.) A module that is not listed in the Hub yet is open to Admins only.
 - Mutating requests (POST, PUT, DELETE) should also pass the same-origin check, `checkOrigin`, as
   `netlify/functions/lib/safety/auth.js` does.
+- A module that stores large files (PDFs, photos) uses a Netlify Blobs store of its own, named `dinto-<id>`
+  (Drawings uses `dinto-drawings`), instead of the Hub's main store. Functions can only take about 6 MB per request,
+  so send big files in pieces (Drawings uses about 3 MB) and join them on the server.
+- A module that has to copy data in from an older site does it with a resumable admin-only route that works for a few
+  seconds at a time, reads the old site's storage with environment variables named `<ID>_IMPORT_*`, and never
+  overwrites (see `netlify/functions/lib/drawings/import.js`).
 - A module that needs a real database uses the site's Netlify Database. Put its migrations in
   `netlify/database/migrations/` and start every table and index name with `<id>_` (Safety uses `safety_`).
   Small settings and lists can stay in the blob store.
 
 ## Modules that are a static page
 
-Not every module has to be React. Safety is plain JavaScript in `public/safety/`, served at `/safety/`. Its Hub module
+Not every module has to be React. Safety is plain JavaScript in `public/safety/`, served at `/safety/`, and Drawings is
+plain JavaScript in `public/drawings/`, served at `/drawings/`, built the same way. Its Hub module
 (`src/modules/safety/`) is a short wrapper that frames that page at `/safety/?embed=1`, passing `hubProject=<project id>`
 when it is opened from a project, and offers a full-screen link for phones. The page reads those two query values:
 `embed=1` hides its own top bar so there is only one set of chrome, and `hubProject` pre-selects the project.

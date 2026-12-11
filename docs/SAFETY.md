@@ -51,6 +51,8 @@ Netlify only gives new variables to a new deploy, so redeploy after adding them.
 3. **Add Safety to the Hub.** Open Admin, Tools and modules. Safety appears under "Found in this repo, not listed
    yet". Choose Add to the Hub, then edit it and tick the accounts that may open it. It starts as Restricted, so
    until you tick someone only Admins can open it.
+   Its logo (`safety/icon-512.png`) is filled in for you. If you added Safety before it had one, open it in Admin, Tools
+   and modules and drop `public/safety/icon-512.png` on the logo box, or type `safety/icon-512.png` under "Use a file path".
 4. **Bring in the projects.** Open Safety, Settings, Projects, and press **Sync from the Hub**. It copies the Hub's
    project list (name, job number, GC) into Safety. A project you already made by hand in Safety is matched by job
    number instead of duplicated. A project archived in the Hub becomes inactive in Safety. Run it again any time
