@@ -421,12 +421,12 @@ test('the Assistant refuses a repeat that does not make sense, and saves nothing
 
 test('the Assistant sees repeating tasks that have come due when it lists the work', async () => {
   const start = R.addDaysIso(TODAY, -14);
-  const { repeat } = await lib.addRepeat(store, 'lee', { title: 'Fortnight old repeat', repeat: { type: 'weekly', day: R.weekdayIndex(TODAY) } }, [], start);
-  const r = await tool('lee', 'list_items', {});
+  const { repeat } = await lib.addRepeat(store, 'lee-fortnight', { title: 'Fortnight old repeat', repeat: { type: 'weekly', day: R.weekdayIndex(TODAY) } }, [], start);
+  const r = await tool('lee-fortnight', 'list_items', {});
   const listed = JSON.parse(r.content).items.filter((i) => i.title === 'Fortnight old repeat');
   assert.deepEqual(listed.map((i) => i.due).sort(), [start, R.addDaysIso(TODAY, -7), TODAY]);
   assert.ok(listed.every((i) => i.repeating && /^Weekly, /.test(i.repeating)));
-  await lib.removeRepeat(store, 'lee', repeat.id);
+  await lib.removeRepeat(store, 'lee-fortnight', repeat.id);
 });
 
 test('the Assistant builds a next step on a finished task, linked, in the same project', async () => {

@@ -81,3 +81,15 @@
 .today-add-options .today-project-pick { max-width: 15rem; }
 .today-row.plain { grid-template-columns: auto minmax(0, 1fr); }
 .today-project-edit .select { max-width: 100%; }
+
+/* Task history page: filters and the Reopen / Restore button on each row */
+.hist-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; align-items: end; margin: 14px 0; }
+.hist-filters .hist-search { grid-column: 1 / -1; }
+.hist-clear { align-self: end; min-height: 44px; }
+.today-row.hist-row { grid-template-columns: minmax(0, 1fr) auto; }
+.hist-action { align-self: start; }
+@media (max-width: 520px) {
+  .today-row.hist-row { grid-template-columns: minmax(0, 1fr); }
+  .hist-action { grid-column: 1; }
+}
+.today-link { display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); text-decoration: underline; }

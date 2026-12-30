@@ -745,6 +745,10 @@ export default function TodayTasks() {
             </div>
           )}
 
+          <div className="today-quiet">
+            <Link to="/tasks/history" className="today-link">Task history: every finished task, searchable</Link>
+          </div>
+
           {assignedShown.length > 0 && (
             <div className="today-quiet">
               <button type="button" className="today-toggle" aria-expanded={showAssigned} onClick={() => setShowAssigned((v) => !v)}>

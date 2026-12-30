@@ -13,6 +13,7 @@ import ModuleHost from './pages/ModuleHost.jsx';
 import CalendarPage from './pages/CalendarPage.jsx';
 import Account from './pages/Account.jsx';
 import Assistant from './pages/Assistant.jsx';
+import TaskHistory from './pages/TaskHistory.jsx';
 import Admin from './pages/admin/Admin.jsx';
 import NotFound from './pages/NotFound.jsx';
 
@@ -52,6 +53,7 @@ export default function App() {
         <Route path="p/:projectId/m/:moduleId" element={<RequireAuth><ModuleHost /></RequireAuth>} />
         <Route path="calendar" element={<RequireAuth><CalendarPage /></RequireAuth>} />
         <Route path="assistant" element={<RequireAuth><Assistant /></RequireAuth>} />
+        <Route path="tasks/history" element={<RequireAuth><TaskHistory /></RequireAuth>} />
         <Route path="account" element={<RequireAuth><Account /></RequireAuth>} />
         <Route path="admin/*" element={<RequireAuth><RequireAdmin><Admin /></RequireAdmin></RequireAuth>} />
         <Route path="*" element={<NotFound />} />

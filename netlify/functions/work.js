@@ -2,7 +2,7 @@ import { hubStore } from './lib/store.js';
 import { jsonResponse } from './lib/auth.js';
 import { getFreshSession } from './lib/users.js';
 import { DEFAULT_PROJECTS } from '../../shared/catalog.js';
-import { addItem, changeItem, loadWork, removeItem } from './lib/work.js';
+import { addItem, changeItem, loadWork, removeItem, tidyWork } from './lib/work.js';
 import { loadRepeats, materialize, plausibleToday } from './lib/repeats.js';
 import { receiveAssigned } from './lib/assign.js';
 
@@ -10,6 +10,8 @@ import { receiveAssigned } from './lib/assign.js';
 //   GET  /api/work?today=YYYY-MM-DD   the list and the repeating tasks (first adding any task another person gave this
 //                                     one, and any repeating task that has come due)
 //   POST /api/work                    add; send parentId to make it the next step after an earlier task
+//   PUT  /api/work                    change; send status "open" with the id of a finished or deleted task to bring it back
+//   (finished tasks older than a month and deleted tasks are kept: see /api/work/history)
 
 async function loadProjects(store) {
   const saved = await store.get('projects', { type: 'json' });
@@ -28,7 +30,8 @@ export default async (req) => {
     const today = new URL(req.url).searchParams.get('today');
     await receiveAssigned(store, me); // tasks other people have given this person arrive on the list now
     if (plausibleToday(today)) await materialize(store, me, today);
-    return jsonResponse({ items: await loadWork(store, me), repeats: await loadRepeats(store, me) });
+    // Finished tasks older than a month move into the permanent Task history here, so the list stays short.
+    return jsonResponse({ items: await tidyWork(store, me), repeats: await loadRepeats(store, me) });
   }
 
   const body = await req.json().catch(() => ({}));

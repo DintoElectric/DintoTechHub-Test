@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
 import { Loading } from '../shell/parts.jsx';
@@ -364,6 +365,10 @@ export default function ProjectTasks({ project }) {
               {showDone && <ul className="today-list" style={{ marginTop: 6 }}>{parts.done.map((i) => row(i, { done: true }))}</ul>}
             </div>
           )}
+
+          <div className="today-quiet">
+            <Link to={`/tasks/history?project=${encodeURIComponent(project.id)}`} className="today-link">All finished tasks in this project</Link>
+          </div>
         </>
       )}
     </section>

@@ -1,7 +1,7 @@
 import { DEFAULT_GENERAL, DEFAULT_PROFILE_GUIDES } from '../../../shared/assistant.js';
 import { mayOpen } from './modules-store.js';
 import { DEFAULT_PROJECTS, buildModules, normalizeModule } from '../../../shared/catalog.js';
-import { addItem, changeItem, formatTime, loadWork, removeItem } from './work.js';
+import { addItem, changeItem, formatTime, loadWork, removeItem, searchClosed } from './work.js';
 import { addRepeat, materialize, plausibleToday } from './repeats.js';
 import { describeRule, nextOn, occursOn } from '../../../shared/repeats.js';
 import { assignNew, handOff, loadPeople, receiveAssigned, trackAssigned } from './assign.js';
@@ -104,11 +104,12 @@ export async function buildSystemPrompt({ store, session, config, today }) {
     'How to work:',
     '- To keep track of anything the person wants remembered, call add_item. Use kind "appointment" for something with a set date (it also goes on their calendar), "followup" for something they are waiting on someone else for, and "task" for everything else.',
     '- For something that comes back on the same day every month ("the 10th of every month") or the same weekday every week ("every Monday"), call add_item with repeat and no due_date. Only tasks can repeat. The Today box on Home shows a repeating task on each day it applies, as its own task for that day.',
-    '- When the person finishes a task and has a next step ("now I need to send the cut sheets to Suffolk"), call list_items with status "all" to find the earlier task\'s id, then call add_item with follows set to that id. The new task is linked to the earlier one and starts in the same project. Do not set up later steps ahead of time unless they ask.',
+    '- When the person finishes a task and has a next step ("now I need to send the cut sheets to Suffolk"), call list_items with status "all" to find the earlier task\'s id (if it is not there it was finished over a month ago: use search_finished_items), then call add_item with follows set to that id. The new task is linked to the earlier one and starts in the same project. Do not set up later steps ahead of time unless they ask.',
     '- To give a task to someone else ("have Dana submit the cut sheets by Friday"), call add_item with assign_to set to their username. It goes on their list, not this person\'s, and appears there the next time they open the Hub. Only tasks and follow-ups can be given away. Say who it went to once the tool call succeeds. If the person is unclear, ask which one rather than guessing.',
     '- To pass a task that is already on this person\'s list to someone else, or to send back a task someone gave them, call hand_off_item with the item id (from list_items) and the person. A list item with assigned_by was given to this person by someone else.',
     '- To see how the tasks this person gave to others are going ("did Dana finish the cut sheets?"), call list_assigned.',
     '- Before changing or deleting an item, call list_items to get its id.',
+    '- list_items holds the open items and what was finished in roughly the last month. Every finished task before that is kept permanently. For anything about the past ("what did I finish for Yale in October?", "when did I send the cut sheets?", "have I done this before?"), call search_finished_items. To bring a finished or deleted task back, find its id with search_finished_items, then call update_item with that id and status "open".',
     '- When asked what is due, coming up or overdue, call list_items first. The list may have changed since earlier in the chat.',
     '- Say something was saved, changed or deleted only after the tool call succeeded. If a tool returns an error, tell the person plainly and fix it or ask.',
     '- search_chats looks through this person\'s earlier chats, including chats that came from other Dinto apps.',
@@ -134,6 +135,23 @@ export const TOOLS = [
         project: { type: 'string', description: 'Project id, name or job number.' },
         due_from: { type: 'string', description: 'YYYY-MM-DD, include items due on or after this date.' },
         due_to: { type: 'string', description: 'YYYY-MM-DD, include items due on or before this date.' },
+      },
+    },
+  },
+  {
+    name: 'search_finished_items',
+    description: 'Search every task, follow-up and appointment this person has ever finished (all are kept permanently, not just recent ones), newest first, or the ones they deleted. Use for questions about the past. Returns the finished date, project and notes.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Words that must appear in the title or notes, such as "cut sheets".' },
+        status: { type: 'string', enum: ['done', 'deleted'], description: 'done (default) for finished items, deleted for ones the person deleted.' },
+        project: { type: 'string', description: 'Project id, name or job number.' },
+        kind: { type: 'string', enum: ['task', 'followup', 'appointment'] },
+        finished_from: { type: 'string', description: 'YYYY-MM-DD, only items finished (or deleted) on or after this day.' },
+        finished_to: { type: 'string', description: 'YYYY-MM-DD, only items finished (or deleted) on or before this day.' },
+        limit: { type: 'integer', description: 'How many to return, up to 40. Default 20.' },
+        skip: { type: 'integer', description: 'Skip this many matches. When a result says more_available, call again with skip set to its next_skip to read further back.' },
       },
     },
   },
@@ -183,7 +201,7 @@ export const TOOLS = [
   },
   {
     name: 'delete_item',
-    description: 'Permanently delete an item. Only do this when the person asked to delete or remove it.',
+    description: 'Delete an item. Only do this when the person asked to delete or remove it. A deleted item is kept in the Task history, so it can be brought back.',
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
   },
   {
@@ -219,6 +237,9 @@ export const TOOLS = [
 
 const projectName = (projects, id) => projects.find((p) => p.id === id)?.name || '';
 
+const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+const dayOf = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : dayFmt.format(d); };
+
 function describe(item, projects) {
   const out = { id: item.id, kind: item.kind, title: item.title, status: item.status };
   if (item.due) out.due = item.due;
@@ -229,6 +250,8 @@ function describe(item, projects) {
   if (item.assignedBy) out.assigned_by = item.assignedBy;
   if (item.returnedBy) out.sent_back_by = item.returnedBy;
   if (item.repeatLabel) out.repeating = item.repeatLabel;
+  if (item.status === 'done' && item.completedAt) out.finished = dayOf(item.completedAt);
+  if (item.deletedAt) out.deleted = dayOf(item.deletedAt);
   return out;
 }
 
@@ -264,6 +287,30 @@ export async function runTool(name, input, ctx) {
     items.sort((a, b) => (a.due || '9999-99-99').localeCompare(b.due || '9999-99-99') || (a.time || '').localeCompare(b.time || ''));
     const shown = items.slice(0, 60).map((i) => describe(i, projects));
     return { content: cap({ count: items.length, items: shown }), isError: false, label: 'Checked your list', changed: false };
+  }
+
+  if (name === 'search_finished_items') {
+    let projectId = '';
+    if (x.project) {
+      const w = String(x.project).toLowerCase();
+      const match = projects.find((p) => [p.id, p.job, p.name].some((v) => v && String(v).toLowerCase() === w)) ||
+        projects.find((p) => p.name.toLowerCase().includes(w));
+      if (!match) return fail(`No project matches "${x.project}".`);
+      projectId = match.id;
+    }
+    const limit = Math.min(Math.max(parseInt(x.limit, 10) || 20, 1), 40);
+    const { items, more } = await searchClosed(store, username, {
+      view: x.status === 'deleted' ? 'deleted' : 'done', q: x.query, project: projectId, kind: x.kind,
+      from: x.finished_from, to: x.finished_to, limit, offset: x.skip, zone: 'America/New_York',
+    });
+    // Whole items only: if the page is too long for one tool result, drop items from the end (the person can read on with skip)
+    // rather than letting the text be cut in the middle of one.
+    const rows = items.map((i) => { const d = describe(i, projects); if (d.notes && d.notes.length > 300) d.notes = `${d.notes.slice(0, 300)}…`; return d; });
+    const skip = Math.max(parseInt(x.skip, 10) || 0, 0);
+    const pack = (n) => JSON.stringify({ count: n, more_available: more || n < rows.length, ...(more || n < rows.length ? { next_skip: skip + n } : {}), items: rows.slice(0, n) });
+    let n = rows.length;
+    while (n > 1 && pack(n).length > MAX_TOOL_RESULT_CHARS) n -= 1;
+    return { content: pack(n), isError: false, label: 'Searched your finished tasks', changed: false };
   }
 
   if (name === 'add_item' && x.assign_to) {
